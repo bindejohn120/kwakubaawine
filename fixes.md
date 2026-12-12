@@ -352,3 +352,35 @@ root tsconfig.
   a real `SESSION_SECRET`) in the dashboard — the repo never ships `.env`. The bundle
   fixes the crash-from-missing-module class; the environment variables supply the live
   connection details.
+
+## Deploy Fix 2 — Guarantee the api/ directory + never return non-JSON (error persisted)
+
+- **Files:** `api/.gitkeep` (new), `server/_core/app.ts` (JSON 404 + error handler)
+- **Reason:** after Deploy Fix 1 the browser error still appeared. Two gaps remained.
+  (1) Deleting `api/index.ts` removed the only tracked file in `api/`, and Git does not
+  store empty folders — so on Vercel's fresh clone `api/` does not exist and
+  `esbuild --outfile=api/index.js` has nowhere to write, the `build:vercel` step fails,
+  and Vercel keeps serving the previous broken deploy. (2) If any request produced an
+  unmapped `/api` path or an escaped throw, Express could answer with HTML/plain text,
+  which is exactly what surfaces as `Unexpected token ... is not valid JSON`.
+- **Business impact:** the corrected build actually ships (so the fix goes live), and any
+  future server failure shows a readable JSON error instead of the cryptic parse error,
+  making problems obvious to the owner instead of looking like a dead site.
+- **Technical explanation:** added a committed `api/.gitkeep` so the `api/` folder is
+  always present in a clone for esbuild to write into. Added two Express handlers at the
+  end of `createApp`: `app.use("/api", ...)` returns a JSON 404 for unmatched API paths,
+  and a 4-argument error-handling middleware returns `{ error: {...} }` JSON (500) for any
+  thrown error — both with `application/json`, so the tRPC client always parses cleanly.
+- **Real-life example:** (1) leaving an empty labelled box on the shelf so the packers
+  always have somewhere to put the contents, and (2) a restaurant that, even when a dish
+  runs out, hands you a printed card saying so instead of throwing a blank napkin at you —
+  you always get something you can actually read.
+
+## Verified (deploy Fix 2, running the actual deployable bundle)
+
+- `pnpm run check` → clean.
+- `pnpm run build:vercel` → emits `api/index.js` (dir now guaranteed by `.gitkeep`).
+- Served the bundle: `GET /api/health` → 200 JSON; `POST /api/trpc/auth.login` (admin
+  username) → 200, `role: "admin"`, cookie set; `GET /api/does-not-exist` → **404** with
+  `content-type: application/json` and body `{"error":{"message":"Not found"}}` — proving
+  the API can no longer return the non-JSON text that caused the original error.

@@ -1,0 +1,5 @@
+# Keeps the api/ directory present in a fresh clone so `pnpm run build:vercel`
+# (esbuild --outfile=api/index.js) has a target folder to write into. Git does not
+# track empty directories, and the real Vercel entry (api/index.js) is a gitignored,
+# build-time artifact — without this file the deploy build can fail because api/
+# does not exist yet.
