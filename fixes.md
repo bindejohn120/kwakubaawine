@@ -384,3 +384,17 @@ root tsconfig.
   username) → 200, `role: "admin"`, cookie set; `GET /api/does-not-exist` → **404** with
   `content-type: application/json` and body `{"error":{"message":"Not found"}}` — proving
   the API can no longer return the non-JSON text that caused the original error.
+
+## Deploy Fix 3 — Pin the Node runtime and bundle target
+
+- **Files:** `package.json` (`engines.node`, esbuild `--target=node20`)
+- **Reason:** without a pinned version, Vercel chooses its own default Node runtime for
+  the function, which can drift and behave differently from local testing.
+- **Business impact:** the deployed function runs on a known, stable Node version that
+  matches what was tested, removing a class of "works locally, fails in prod" surprises.
+- **Technical explanation:** added `"engines": { "node": "22.x" }` (Vercel selects the
+  Node.js runtime from this field) and `--target=node20` to the esbuild call so the
+  emitted JavaScript uses syntax supported across Node 20/22. Rebuilt and re-served the
+  bundle: health 200, login 200 + cookie.
+- **Real-life example:** writing the exact fuel grade on the pump handle so every visit
+  uses the right one, instead of hoping the attendant guesses correctly.
