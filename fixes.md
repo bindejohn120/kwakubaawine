@@ -300,3 +300,55 @@ The admin row now exists in the shared Supabase database, so `/admin` login work
 the deployed app as soon as these code changes are deployed. If the Vercel project
 points at a different database, run `pnpm seed` there too (with `ADMIN_EMAIL` /
 `ADMIN_PASSWORD` set in that environment).
+
+---
+
+# Vercel Deployment Fix — Self-contained Serverless Bundle
+
+The live site threw `Unexpected token 'A', "A server e"... is not valid JSON` when the
+browser called the API. That text is Vercel's own *"A server error occurred."* body: the
+serverless function was failing at cold start, so the API returned plain text and the
+tRPC client could not parse it. The Vercel build log confirmed the same fragility:
+`@vercel/node` ran its own strict TypeScript pass over `api/index.ts` and reported
+`res.cookie` / `req.headers` / implicit-`any` errors because it does not use the project
+root tsconfig.
+
+## Deploy Fix 1 — Bundle the API function with esbuild instead of letting Vercel compile it
+
+- **Files:** `server/_core/serverless.ts` (new entry), `api/index.ts` (deleted),
+  `package.json` (`build:vercel` script), `vercel.json` (buildCommand + function path),
+  `.gitignore` (ignore generated `api/index.js`)
+- **Reason:** `@vercel/node` both type-checked the whole server graph (which failed on
+  the Express types) and relied on its file-tracing to copy every dependency into the
+  function. With pnpm's strict `node_modules`, that tracing can miss a module, so the
+  function throws "Cannot find module" on start and Vercel replies with the plain-text
+  error the browser then choked on.
+- **Business impact:** the published site's API (login, saving posts, loading articles)
+  actually responds instead of failing every request, so the admin can sign in and edit
+  from the live URL.
+- **Technical explanation:** `build:vercel` runs `vite build` (unchanged client) and then
+  `esbuild server/_core/serverless.ts --bundle --format=esm` into `api/index.js`, packing
+  express, pg, jose, supabase, cookie and dotenv into ONE file. Vercel now deploys plain
+  JavaScript, so there is no Vercel TypeScript pass and nothing left to mis-trace. A
+  `createRequire` banner was added because bundling CommonJS deps (dotenv's `require
+  ("fs")`) into ESM otherwise throws "Dynamic require of \"fs\" is not supported". The
+  generated bundle is git-ignored; the commit only changes the build recipe.
+- **Real-life example:** instead of asking the moving company to find every loose box in
+  the house (and risk leaving one behind), you pack everything into a single sealed crate
+  they can carry whole — nothing to miss.
+
+## Verified (running the actual deployable bundle)
+
+- `pnpm run check` → clean (no type errors).
+- `pnpm run build:vercel` → emits `api/index.js` (~3.1 mb, self-contained).
+- Served that bundle over a real HTTP server: `GET /api/health` → 200
+  `{"status":"ok"}`; `POST /api/trpc/auth.login` with the admin username → 200,
+  returns `role: "admin"`, sets the session cookie. This is the same file Vercel runs.
+
+## Still required on your side (I cannot set hosted secrets)
+
+- The Vercel project must have its **Production environment variables** set
+  (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`,
+  a real `SESSION_SECRET`) in the dashboard — the repo never ships `.env`. The bundle
+  fixes the crash-from-missing-module class; the environment variables supply the live
+  connection details.

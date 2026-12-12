@@ -1,9 +1,8 @@
 {
-  "buildCommand": "vite build",
+  "buildCommand": "pnpm run build:vercel",
   "outputDirectory": "dist/public",
   "functions": {
-    "api/index.ts": {
-      "memory": 1024,
+    "api/index.js": {
       "maxDuration": 30
     }
   },
