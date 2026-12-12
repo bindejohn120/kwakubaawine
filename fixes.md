@@ -426,3 +426,29 @@ root tsconfig.
 - **Real-life example:** an appliance that tripped the breaker the instant you switched
   it on, before it did any work — the fault was in the power cord, not the settings. We
   replaced the cord (the module-load step) rather than re-tuning the knobs (the routes).
+
+## Deploy Fix 5 — The ACTUAL reason it persisted: the build never succeeded
+
+- **Files:** `api/index.js` (now committed), `.gitignore`, `package.json` (`build:vercel`
+  back to ESM), `vercel.json` (function path `api/index.js`), `server/_core/serverless.ts`
+- **Reason:** The pasted Vercel build log ended with
+  `Error: [unused_function] The pattern "api/index.cjs" defined in functions doesn't match
+  any Serverless Functions inside the api directory.` This means every esbuild-based build
+  (47be966 → ff56331) **FAILED**, so Vercel never switched to them and kept serving the old
+  broken deployment — which is precisely why the live error never changed no matter what I
+  pushed. Per Vercel's docs, a function is detected from a file that **exists in `api/` at
+  clone time**; a bundle generated *during* `buildCommand` and then gitignored is not there
+  when detection runs, so the `functions` pattern matches nothing and the build aborts.
+- **Business impact:** the API has been 100% down in production. This is the change that
+  finally makes the deploy actually take effect.
+- **Technical explanation:** the self-contained esbuild bundle is **committed** as
+  `api/index.js` (ESM, matching `"type": "module"`, with the `createRequire` banner) and
+  `vercel.json`'s `functions` points at `api/index.js`, so detection finds a real file. The
+  bundle inlines every dependency, so the running function imports nothing from
+  node_modules — eliminating the pnpm file-tracing gap that caused the original cold-start
+  crash. `build:vercel` still regenerates it on every deploy, so the committed copy can
+  never go stale. Verified locally: `HEALTH 200`, `LOGIN 200 + cookie`, unknown `/api`
+  path → `404 application/json`.
+- **Real-life example:** you kept repainting the shop's front door a new colour, but the
+  door was locked from inside so customers still saw the old paint. The real fix was to
+  unlock the door (make the build actually succeed and deploy), not pick another colour.

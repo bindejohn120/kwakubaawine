@@ -1,0 +1,9 @@
+﻿node.exe : Vercel CLI 65.12.1
+At C:\Users\millioncoder\AppData\Roaming\npm\vercel.ps1:24 char:5
++     & "node$exe"  "$basedir/node_modules/vercel/dist/vc.js" $args
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Vercel CLI 65.12.1:String) [], Re 
+   moteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+? No Project Settings found locally. Run `vercel pull` for retrieving them?
