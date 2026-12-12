@@ -1,0 +1,1 @@
+{"routes":[{"path":"/","title":"Kwakubaawine — Home"},{"path":"/about","title":"About — Kwakubaawine"},{"path":"/articles","title":"Articles — Kwakubaawine"},{"path":"/articles/:slug","title":"Article — Kwakubaawine"},{"path":"/contact","title":"Contact — Kwakubaawine"},{"path":"/admin","title":"Admin — Kwakubaawine"},{"path":"/404","title":"Page not found — Kwakubaawine"}]}
