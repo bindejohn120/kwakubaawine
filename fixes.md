@@ -398,3 +398,31 @@ root tsconfig.
   bundle: health 200, login 200 + cookie.
 - **Real-life example:** writing the exact fuel grade on the pump handle so every visit
   uses the right one, instead of hoping the attendant guesses correctly.
+
+## Deploy Fix 4 — Ship the API function as CommonJS (fixes the live cold-start crash)
+
+- **Files:** `package.json` (`build:vercel`), `vercel.json` (function path),
+  `server/_core/serverless.ts`, `.gitignore`
+- **Reason:** Probing the live site showed every API route — including `/api/health`,
+  which touches no database and no environment variable — returning
+  `500 FUNCTION_INVOCATION_FAILED` ("A server error has occurred"). A route that simple
+  failing means the function crashed **while the module was still loading**, before any
+  request logic ran. The deployed bundle was ES modules with a top-level
+  `createRequire(import.meta.url)` banner (required to inline CommonJS deps into ESM);
+  that top-level call is the fragile line that can throw at cold start on Vercel's
+  Node runtime.
+- **Business impact:** the whole site's API was down (login, articles, everything).
+  This restores it by removing the init-time crash instead of chasing each route.
+- **Technical explanation:** switched `build:vercel` to emit a single self-contained
+  **CommonJS** file (`--format=cjs --target=node20 --outfile=api/index.cjs`) and pointed
+  `vercel.json`'s `functions` key at `api/index.cjs`. CommonJS has a native `require`, so
+  the `createRequire(import.meta.url)` banner is gone entirely — nothing runs at module
+  init that can fail. The only esbuild note is a benign warning that `import.meta` is
+  empty under CJS, which affects only the local SQLite fallback that never executes on
+  Vercel (a real `DATABASE_URL` is set, so `pg`/Supabase is used). Proven locally by
+  serving the built `api/index.cjs`: health 200, login 200 + session cookie. `api/index.cjs`
+  is gitignored (built on Vercel); `api/.gitkeep` keeps the directory present on a fresh
+  clone so esbuild's `--outfile` has a target.
+- **Real-life example:** an appliance that tripped the breaker the instant you switched
+  it on, before it did any work — the fault was in the power cord, not the settings. We
+  replaced the cord (the module-load step) rather than re-tuning the knobs (the routes).
