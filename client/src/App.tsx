@@ -41,17 +41,27 @@ function usePageView(path: string) {
 function Header() {
   const [open, setOpen] = useState(false);
   const [location] = useLocation();
-  return <header className="site-header"><div className="container header-inner">
+  // Accessibility: close the mobile menu on Escape and whenever the route changes,
+  // so keyboard/screen-reader users are never stranded behind an open drawer and
+  // the panel never lingers over a newly navigated page.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  useEffect(() => { setOpen(false); }, [location]);
+  return <><a className="skip-link" href="#main">Skip to content</a><header className="site-header"><div className="container header-inner">
     <Link href="/" className="brand" onClick={() => setOpen(false)}><span className="brand-mark">KW</span><span><strong>Kwakubaawine</strong><small>Personal archive · Upper West, Ghana</small></span></Link>
-    <button className="mobile-menu" aria-label="Toggle menu" onClick={() => setOpen(!open)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
-    <nav className={open ? "nav open" : "nav"}>
+    <button className="mobile-menu" aria-label="Toggle menu" aria-expanded={open} aria-controls="primary-nav" onClick={() => setOpen(!open)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
+    <nav id="primary-nav" className={open ? "nav open" : "nav"}>
       <Link className={location === "/" ? "active" : ""} href="/" onClick={() => setOpen(false)}>Home</Link>
       <Link className={location === "/about" ? "active" : ""} href="/about" onClick={() => setOpen(false)}>About</Link>
       <Link className={location.startsWith("/articles") ? "active" : ""} href="/articles" onClick={() => setOpen(false)}>Articles</Link>
       <Link className={location === "/contact" ? "active" : ""} href="/contact" onClick={() => setOpen(false)}>Contact</Link>
       <Link className="nav-cta" href="/articles">Explore the archive <ArrowUpRight size={15} /></Link>
     </nav>
-  </div></header>;
+  </div></header></>;
 }
 
 function Footer() { return <footer className="footer"><div className="container footer-grid"><div><div className="brand footer-brand"><span className="brand-mark">KW</span><span><strong>Kwakubaawine</strong><small>Personal archive · Upper West, Ghana</small></span></div><p className="footer-copy">Ideas shaped by service. Shared for the public good.</p></div><div><p className="eyebrow">Explore</p><Link href="/about">About the author</Link><Link href="/articles">All articles</Link><Link href="/contact">Get in touch</Link></div><div><p className="eyebrow">Follow the conversation</p><a href="https://wa.me/233000000000" target="_blank">WhatsApp</a><a href="https://facebook.com" target="_blank">Facebook</a><a href="mailto:hello@kwakubaawine.example">Email</a></div></div><div className="container footer-bottom"><span>© 2026 Kwakubaawine</span></div></footer>; }
@@ -60,7 +70,7 @@ function Eyebrow({ children }: { children: React.ReactNode }) { return <p classN
 
 function ArticleCard({ article, featured = false }: { article: Article; featured?: boolean }) { return <Link href={`/articles/${article.slug}`} className={featured ? "article-card featured-card" : "article-card"}><div className={`article-image ${article.accent}`} style={{ backgroundImage: `url(${article.image})` }}><span>{article.category}</span></div><div className="article-card-content"><p className="article-meta">{article.date} <span>·</span> {article.readTime}</p><h3>{article.title}</h3><p>{article.excerpt}</p><span className="read-link">Read essay <ArrowUpRight size={15} /></span></div></Link>; }
 
-function Home() { const { items } = useSiteArticles(); const featured = items.find(article => article.featured) ?? items[0]; const latest = items.filter(article => article.slug !== featured?.slug).slice(0, 3); return <><Header /><main>
+function Home() { const { items } = useSiteArticles(); const featured = items.find(article => article.featured) ?? items[0]; const latest = items.filter(article => article.slug !== featured?.slug).slice(0, 3); return <><Header /><main id="main">
   <section className="hero"><div className="container hero-grid"><div className="hero-copy"><Eyebrow>Personal archive · Upper West, Ghana</Eyebrow><h1>A life of service. <em>A legacy for the public good.</em></h1><p className="hero-lede">A considered space for reflections on leadership, national development, public responsibility and the lessons that become clearer with time.</p><div className="hero-actions"><Link className="button button-dark" href="/articles">Explore articles <ArrowUpRight size={17} /></Link><Link className="text-link" href="/about">Read the story <ArrowUpRight size={15} /></Link></div></div><div className="portrait-card"><div className="portrait-frame"><img src="/heritage/owner-portrait.png" alt="Portrait of the owner" /></div><div className="portrait-caption"><span>01 / 04</span><span>Experience · Perspective · Legacy</span></div></div></div></section>
   <section className="intro-band"><div className="container intro-grid"><div><Eyebrow>A note from the archive</Eyebrow></div><p>“The most useful experience is the kind that is made available to others — carefully, honestly and with a sense of responsibility.”</p></div></section>
   <section className="section"><div className="container"><div className="section-heading"><div><Eyebrow>Featured essay</Eyebrow><h2>Perspective for the present moment.</h2></div><Link className="text-link" href="/articles">View all articles <ArrowUpRight size={15} /></Link></div>{featured && <ArticleCard article={featured} featured />}</div></section>

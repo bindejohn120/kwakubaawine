@@ -41,6 +41,20 @@ h1,h2,h3,h4,p{margin-top:0}
 img{max-width:100%;display:block}
 ::selection{background:rgba(168,127,66,.22)}
 
+/* ---------- accessibility ----------
+   Visible keyboard-focus ring on every interactive element. Using :focus-visible
+   keeps the ring for keyboard/AT users while sparing mouse and touch users the
+   flash, and the offset places it just outside the element so it never hides the
+   control's own border. Contrast (gold on ivory/forest on paper) clears 3:1. */
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:2px}
+/* Skip link: hidden until focused, then drops into view so keyboard users can
+   jump straight to the page content and past the repeated header/nav. */
+.skip-link{position:fixed;top:12px;left:12px;z-index:100;transform:translateY(-160%);
+  padding:12px 18px;background:var(--ink);color:var(--white);border-radius:999px;
+  font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.16em;
+  transition:transform .2s ease}
+.skip-link:focus{transform:none}
+
 /* ---------- layout ---------- */
 .container{width:min(var(--maxw),calc(100% - 64px));margin:0 auto}
 .narrow{max-width:720px;margin-left:max(24px,calc((100% - var(--maxw))/2));margin-right:auto}
@@ -96,6 +110,15 @@ em{font-style:italic;color:var(--gold)}
 .hero-lede{font-family:var(--serif);font-size:20px;line-height:1.6;color:var(--ink-2);max-width:46ch}
 .hero-actions{display:flex;align-items:center;gap:28px;margin-top:40px}
 .portrait-card{animation:rise 1.1s cubic-bezier(.2,.7,.3,1) both;animation-delay:.08s}
+/* Base portrait frame. Previously only .portrait-frame.small set a height, so the
+   hero and About images rendered as bare, unconstrained <img> tags. This gives the
+   portrait a deliberate editorial frame: fixed portrait aspect ratio, cover crop,
+   forest ground so a transparent PNG blends, a hairline gold ring and a soft
+   elevation that matches the card shadows elsewhere. */
+.portrait-frame{position:relative;aspect-ratio:4/5;height:auto;overflow:hidden;border-radius:var(--radius);
+  border:1px solid rgba(201,167,106,.42);background:linear-gradient(160deg,#123f36,#08251f);
+  box-shadow:0 30px 60px -34px rgba(10,37,31,.55)}
+.portrait-frame img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
 .portrait-placeholder{position:relative;height:500px;border-radius:var(--radius);overflow:hidden;border:1px solid rgba(255,255,255,.08);
   background:radial-gradient(50% 40% at 50% 26%,rgba(168,127,66,.20),transparent 60%),linear-gradient(160deg,#123f36,#08251f);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;

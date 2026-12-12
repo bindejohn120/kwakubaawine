@@ -89,3 +89,87 @@ These are actions only you can take (they need your Vercel account and secrets):
   disk in serverless). Production always uses Postgres. Correct as written.
 - `vercel.json` rewrites (`/api/(.*)` → `/api`, SPA catch-all → `/index.html`) are
   present and match the Express route layout.
+
+---
+
+# Design & UX Pass (ui-ux-pro-max review)
+
+Reviewed the public site (`client/src/App.tsx`, `client/src/index.css`,
+`client/index.html`) against the UI/UX Pro Max checklist. The existing system is
+already a strong premium editorial design (Newsreader + Inter, forest/gold/ivory),
+so I kept the brand intact and fixed the concrete gaps the audit found. I deliberately
+did **not** apply the tool's generic "Liquid Glass + pink accent" suggestion — that
+clashes with `requirements.md` (green-led Ghanaian identity, restrained, no noisy
+animation). Type-check and `vite build` both pass.
+
+## Design Fix 1 — Frame the owner portrait (hero + About)
+
+- **File:** `client/src/index.css` (added base `.portrait-frame`)
+- **Reason:** the markup wraps the portrait in `<div className="portrait-frame">`,
+  but CSS only ever defined `.portrait-frame.small` (a height). There was no base
+  rule, so the owner's photo rendered as a bare, full-width image spilling past its
+  column and breaking the hero's rhythm on both the home and About pages.
+- **Business impact:** the portrait is the emotional anchor of a personal-legacy site.
+  A stray, unframed photo makes an otherwise premium brand look unfinished and
+  lowers trust with readers, speakers and partners who judge credibility visually.
+- **Technical explanation:** added a base `.portrait-frame` with a fixed 4:5 portrait
+  aspect ratio, `overflow:hidden`, a deep-forest gradient ground (so a transparent
+  PNG blends instead of floating on white), a hairline gold ring, and the same soft
+  elevation used by the article cards. `.portrait-frame img` now covers the frame
+  with `object-fit:cover`, keeping the face correctly cropped at every screen size.
+- **Real-life example:** like putting a photograph in a proper frame on the wall
+  instead of taping a loose print that curls over the edge. Same picture, but now it
+  sits neatly where you meant it to.
+
+## Design Fix 2 — Let readers zoom (accessibility)
+
+- **File:** `client/index.html` (viewport meta)
+- **Reason:** the viewport had `maximum-scale=1`, which blocks pinch-zoom.
+- **Business impact:** older and low-vision readers — a core audience for a legacy
+  voice — could not magnify the text, and the site fails a basic WCAG check. Fixing
+  it widens the reachable audience and avoids an easily-detected accessibility defect.
+- **Technical explanation:** changed the viewport to `width=device-width,
+  initial-scale=1.0` and removed `maximum-scale`. Layout stays responsive because
+  the pages already use fluid `clamp()` type and grid breakpoints; only the zoom
+  restriction was removed.
+- **Real-life example:** like a shop that still lets you lean in closer to read a
+  price tag, instead of holding the sign so far away you cannot read it.
+
+## Design Fix 3 — Visible keyboard focus + skip-to-content
+
+- **Files:** `client/src/index.css` (`:focus-visible`, `.skip-link`),
+  `client/src/App.tsx` (skip link element, `id="main"` on every `<main>`)
+- **Reason:** there was no global focus ring and no way for keyboard users to jump
+  past the repeated header/navigation.
+- **Business impact:** people who navigate by keyboard (motor impairments, screen
+  readers) could lose track of what was selected and had to tab through the whole
+  menu on every page. This is both a usability and compliance gap on a public site.
+- **Technical explanation:** added a gold `:focus-visible` outline with a 3px offset
+  so it never hides a control's own border, and a `.skip-link` that is parked
+  off-screen until focused, then drops in and links to the new `#main` region on each
+  page. `:focus-visible` means mouse and touch users see no change — only keyboard
+  users get the ring.
+- **Real-life example:** like the highlighted tab on a filing drawer so you can see
+  which one you opened, plus a shortcut sign that takes you straight to the right
+  aisle instead of walking past every shelf.
+
+## Design Fix 4 — Proper mobile menu behaviour
+
+- **File:** `client/src/App.tsx` (`Header`)
+- **Reason:** the hamburger button announced nothing to assistive tech, did not
+  report open/closed state, and stayed open after navigation or when Escape was
+  pressed.
+- **Business impact:** screen-reader users could not tell whether the menu was open,
+  and a half-open drawer could linger over the next page — confusing and hard to
+  dismiss on a phone.
+- **Technical explanation:** added `aria-expanded` and `aria-controls` to the toggle,
+  an Escape-key handler to close the menu, and a `useEffect` that closes it on every
+  route change. The nav is given a stable `id="primary-nav"` for the ARIA relationship.
+- **Real-life example:** like a door that clicks shut when you walk through, instead
+  of staying ajar so the next person bumps into it.
+
+## Verified
+
+- `pnpm run check` → no type errors.
+- `pnpm run build` → client + server build clean (`✓ built in 9.33s`).
+- Preview served from the production build on `http://localhost:3102`.

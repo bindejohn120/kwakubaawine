@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+    <!-- Allow pinch-zoom: maximum-scale=1 / user-scalable=no is an accessibility
+         failure (WCAG 1.4.4) because low-vision readers can no longer magnify the
+         text. device-width + initial-scale=1 keeps the layout responsive on its own. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0c2f2a" />
     <meta name="description" content="Kwakubaawine — ideas shaped by service, shared for the public good." />
     <meta property="og:title" content="Kwakubaawine — Personal Legacy & Public Influence" />
