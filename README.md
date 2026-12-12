@@ -20,8 +20,9 @@ corepack pnpm dev       # start the dev server (http://localhost:3000)
 `pnpm` is only on your PATH after `corepack enable`. If you haven't run that,
 prefix the scripts with `corepack`, or use the equivalent `npm run <script>`.
 
-Open http://localhost:3000 and visit `/admin` to sign up. The first account
-created becomes the admin.
+Open http://localhost:3000 and visit `/admin` to sign in. Public signup is
+disabled — the administrator account is created by `pnpm seed` from the
+`ADMIN_EMAIL` / `ADMIN_PASSWORD` you set before running it.
 
 ## Scripts
 
@@ -53,7 +54,10 @@ Every script works with `npm run <script>`, `corepack pnpm <script>`, or `pnpm <
 | `DATABASE_FILE` | Path to the SQLite file                        | `.data/app.db`              |
 | `UPLOAD_DIR`    | Directory for uploaded images                  | `uploads/`                  |
 | `SESSION_SECRET`| Secret used to sign session cookies            | local dev default           |
-| `OWNER_EMAIL`   | Email that is always granted the admin role    | first user becomes admin    |
+| `OWNER_EMAIL`   | Email that is always granted the admin role    | — (no public signup) |
+| `ADMIN_EMAIL`   | Administrator email created by `pnpm seed`      | — (required to bootstrap admin) |
+| `ADMIN_PASSWORD`| Administrator password created by `pnpm seed`   | — (required to bootstrap admin) |
+| `ADMIN_NAME`    | Display name for the seeded admin account       | `Administrator`      |
 | `DATABASE_URL`  | Postgres connection string (Supabase). When set, Postgres is used instead of SQLite. | local SQLite (`.data/app.db`) |
 | `SUPABASE_URL`  | Supabase project URL, for Storage uploads      | local `uploads/`            |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (server-side only) | —      |

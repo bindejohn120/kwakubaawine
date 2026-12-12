@@ -1,7 +1,38 @@
 import "dotenv/config";
 import { articles as content } from "../client/src/lib/content";
-import { createArticle, getPublishedArticleBySlug } from "../server/db";
+import { ENV } from "../server/_core/env";
+import { hashPassword } from "../server/_core/password";
+import { createArticle, getPublishedArticleBySlug, getUserByEmail, upsertUser } from "../server/db";
 
+// --- Admin bootstrap -------------------------------------------------------
+// Public self-registration has been removed from the app (login only). The
+// administrator is therefore provisioned here from ADMIN_EMAIL / ADMIN_PASSWORD.
+// Idempotent: creates the account if missing, and only ever escalates it to the
+// admin role — it never lowers an existing admin or overwrites a live password.
+if (ENV.adminEmail && ENV.adminPassword) {
+  const existing = await getUserByEmail(ENV.adminEmail);
+  if (!existing) {
+    await upsertUser({
+      openId: ENV.adminEmail,
+      email: ENV.adminEmail,
+      name: ENV.adminName || "Administrator",
+      loginMethod: "password",
+      passwordHash: hashPassword(ENV.adminPassword),
+      role: "admin",
+      lastSignedIn: new Date(),
+    });
+    console.log(`[seed] created admin account ${ENV.adminEmail}`);
+  } else if (existing.role !== "admin") {
+    await upsertUser({ openId: existing.openId, role: "admin" });
+    console.log(`[seed] promoted existing account ${ENV.adminEmail} to admin`);
+  } else {
+    console.log(`[seed] admin account ${ENV.adminEmail} already present`);
+  }
+} else {
+  console.log("[seed] ADMIN_EMAIL / ADMIN_PASSWORD not set \u2014 skipping admin bootstrap.");
+}
+
+// --- Sample articles -------------------------------------------------------
 let created = 0;
 
 for (const item of content) {

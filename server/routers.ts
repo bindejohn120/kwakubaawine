@@ -1,23 +1,20 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME, ONE_YEAR_MS } from "../shared/const";
-import { ENV } from "./_core/env";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { hashPassword, verifyPassword } from "./_core/password";
+import { verifyPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
 import {
-  countUsers,
   createArticle,
   createContactMessage,
-  createUser,
   deleteArticle,
   getArticleIdBySlug,
   getArticleLikeCount,
   getPublishedArticleBySlug,
   getSiteAnalytics,
-  getUserByEmail,
+  getUserByLogin,
   listArticlesForAdmin,
   listPublishedArticles,
   recordPageView,
@@ -26,38 +23,20 @@ import {
 } from "./db";
 import { storagePutPublic } from "./storage";
 
-const emailSchema = z.string().trim().toLowerCase().email().max(320);
-const passwordSchema = z.string().min(8, "Password must be at least 8 characters.").max(200);
-
 export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    signup: publicProcedure
-      .input(z.object({ email: emailSchema, password: passwordSchema, name: z.string().trim().max(160).optional() }))
-      .mutation(async ({ input, ctx }) => {
-        const existing = await getUserByEmail(input.email);
-        if (existing) {
-          throw new TRPCError({ code: "CONFLICT", message: "An account with that email already exists." });
-        }
-        const isFirstUser = (await countUsers()) === 0;
-        const isOwner = ENV.ownerEmail.length > 0 && input.email === ENV.ownerEmail;
-        const user = await createUser({
-          email: input.email,
-          name: input.name ?? null,
-          passwordHash: hashPassword(input.password),
-          role: isFirstUser || isOwner ? "admin" : "user",
-        });
-        const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: ONE_YEAR_MS });
-        ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
-        return user;
-      }),
+    // Login only. Public self-registration was removed: accounts (including the
+    // administrator) are provisioned out-of-band by the seed script from
+    // ADMIN_EMAIL / ADMIN_PASSWORD. The identifier accepts a username (openId) or
+    // an email, so the owner signs in with the handle they were given.
     login: publicProcedure
-      .input(z.object({ email: emailSchema, password: z.string().min(1).max(200) }))
+      .input(z.object({ identifier: z.string().trim().min(1).max(320), password: z.string().min(1).max(200) }))
       .mutation(async ({ input, ctx }) => {
-        const user = await getUserByEmail(input.email);
+        const user = await getUserByLogin(input.identifier);
         if (!user || !verifyPassword(input.password, user.passwordHash)) {
-          throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid email or password." });
+          throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password." });
         }
         const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: ONE_YEAR_MS });
         ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });

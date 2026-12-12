@@ -222,6 +222,18 @@ export async function getUserByEmail(email: string): Promise<UserWithSecret | un
   return { ...mapUser(row), passwordHash: (row.passwordHash as string) ?? null };
 }
 
+/**
+ * Look a user up by either their username (openId) or their email, case-insensitive.
+ * Used by the login-only admin gate so the owner can sign in with whichever
+ * identifier they were provisioned with. `openId` is the unique login handle.
+ */
+export async function getUserByLogin(identifier: string): Promise<UserWithSecret | undefined> {
+  const key = identifier.trim().toLowerCase();
+  const row = await first("SELECT * FROM users WHERE lower(openId) = ? OR lower(email) = ? LIMIT 1", [key, key]);
+  if (!row) return undefined;
+  return { ...mapUser(row), passwordHash: (row.passwordHash as string) ?? null };
+}
+
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) throw new Error("User openId is required for upsert");
   const now = new Date().toISOString();

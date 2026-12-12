@@ -13,6 +13,20 @@ export const ENV = {
   get ownerEmail(): string {
     return (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
   },
+  /**
+   * Admin bootstrap credentials for the seed script. With public signup removed,
+   * this is the only way an administrator account is created. Read by
+   * `scripts/seed.ts` (ADMIN_EMAIL / ADMIN_PASSWORD / optional ADMIN_NAME).
+   */
+  get adminEmail(): string {
+    return (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
+  },
+  get adminPassword(): string {
+    return process.env.ADMIN_PASSWORD ?? "";
+  },
+  get adminName(): string {
+    return (process.env.ADMIN_NAME ?? "").trim();
+  },
   get isProduction(): boolean {
     return process.env.NODE_ENV === "production";
   },

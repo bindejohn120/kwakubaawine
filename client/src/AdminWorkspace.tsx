@@ -31,24 +31,17 @@ const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gi
 
 function LoginGate() {
   const utils = trpc.useUtils();
-  const [mode, setMode] = useState<"login" | "signup">("signup");
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
   const [error, setError] = useState("");
   const login = trpc.auth.login.useMutation();
-  const signup = trpc.auth.signup.useMutation();
-  const pending = login.isPending || signup.isPending;
+  const pending = login.isPending;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
     try {
-      if (mode === "login") {
-        await login.mutateAsync({ email, password });
-      } else {
-        await signup.mutateAsync({ email, password, name: name || undefined });
-      }
+      await login.mutateAsync({ identifier, password });
       await utils.auth.me.invalidate();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -59,26 +52,16 @@ function LoginGate() {
     <main className="admin-shell">
       <div className="container admin-inner admin-gate">
         <div className="admin-badge">KWAKUBAAWINE / ADMIN</div>
-        <h1>{mode === "login" ? "Welcome back." : "Create your account."}</h1>
-        <p>
-          {mode === "login"
-            ? "Sign in to your publishing desk to create and edit posts."
-            : "An account is required before you can sign in. Set one up to manage the archive — the first account created becomes the administrator."}
-        </p>
+        <h1>Welcome back.</h1>
+        <p>Sign in to your publishing desk to create and edit posts. Access is limited to the administrator account.</p>
         <form className="admin-auth-form" onSubmit={submit}>
-          {mode === "signup" && (
-            <label>Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Your name" autoComplete="name" /></label>
-          )}
-          <label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
-          <label>Password<input type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+          <label>Username or email<input required value={identifier} onChange={e => setIdentifier(e.target.value)} placeholder="kwakubaawine" autoComplete="username" /></label>
+          <label>Password<input type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" /></label>
           {error && <p className="image-error" role="alert">{error}</p>}
           <button className="button button-light" type="submit" disabled={pending}>
-            <LogIn size={17} /> {pending ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
+            <LogIn size={17} /> {pending ? "Please wait…" : "Sign in"}
           </button>
         </form>
-        <button className="admin-auth-toggle" type="button" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
-          {mode === "login" ? "Need an account? Create one" : "Already have an account? Sign in"}
-        </button>
         <Link className="admin-back" href="/">Return to the public site</Link>
       </div>
     </main>

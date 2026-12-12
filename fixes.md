@@ -173,3 +173,130 @@ animation). Type-check and `vite build` both pass.
 - `pnpm run check` → no type errors.
 - `pnpm run build` → client + server build clean (`✓ built in 9.33s`).
 - Preview served from the production build on `http://localhost:3102`.
+
+---
+
+# Auth Change — Remove Public Signup (login-only)
+
+Per request, the `/admin` area now offers **login only**. Anyone can no longer create
+an account; the administrator signs in with fixed credentials.
+
+## Auth Fix 1 — Delete the public `auth.signup` endpoint
+
+- **Files:** `server/routers.ts`
+- **Reason:** the app exposed `auth.signup` as a public tRPC mutation, so any visitor
+  could register an account — and on a fresh database the **first** signer-up was
+  automatically made administrator.
+- **Business impact:** removes a serious impersonation risk. An unknown person could
+  have registered first on a new deployment and owned the entire publishing desk, or
+  filled the user table with junk. Now the only way in is a credential the owner
+  controls.
+- **Technical explanation:** the `signup` procedure was removed from the `auth`
+  router, along with the now-unused `createUser`, `countUsers`, `hashPassword`,
+  `ENV` and `passwordSchema` imports. `me`, `login` and `logout` are untouched, so
+  session cookies, the admin guard and the password check all behave exactly as
+  before. Type-check, tests and the production build all pass.
+- **Real-life example:** like a club that stops handing out membership cards at the
+  door and only lets in people whose name is already on the list.
+
+## Auth Fix 2 — Login-only gate in the admin UI
+
+- **File:** `client/src/AdminWorkspace.tsx` (`LoginGate`)
+- **Reason:** the sign-in card defaulted to a "Create your account" mode with a name
+  field and a signup/login toggle.
+- **Business impact:** the public no longer sees any way to register; the admin sees a
+  single, calm "Welcome back" sign-in, which also reads more professional.
+- **Technical explanation:** removed the `mode` state, the `name` field, the `signup`
+  mutation and the toggle button. The form now calls `auth.login` only, with
+  `autoComplete="current-password"`. Dead CSS (`.admin-auth-toggle`) is left in place
+  harmlessly.
+- **Real-life example:** an online shop replacing its "Register / Sign in" page with
+  just a staff login box.
+
+## Auth Fix 3 — Admin is provisioned by the seed script, not signup
+
+- **Files:** `scripts/seed.ts`, `server/_core/env.ts`, `.env.example`, `README.md`
+- **Reason:** signup was the only thing that ever created the first admin. Removing it
+  would leave a fresh install with no way to sign in.
+- **Business impact:** the owner (and any future deployment) can reliably create the
+  administrator with one command, keeping control of who holds the keys.
+- **Technical explanation:** added `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME`
+  env getters. `pnpm seed` now ensures the admin: it creates the account (scrypt-hashed
+  password, `role: admin`) if it does not exist, promotes a non-admin of the same
+  email, and otherwise leaves it alone. It is idempotent and deliberately never
+  overwrites an existing admin's password. If the env vars are unset it simply logs
+  that it skipped the bootstrap.
+- **Real-life example:** the landlord keeps the only master key in a locked drawer and
+  copies it for the caretaker by hand, rather than leaving spare keys on the counter
+  for whoever walks in.
+
+## Action required from you
+
+- **Existing deployment (Supabase):** the admin account you created earlier still
+  exists, so **sign in at `/admin` with your usual email and password** — nothing is
+  lost.
+- **A brand-new database:** set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (and optionally
+  `ADMIN_NAME`) in the environment, then run `pnpm seed` once to create the admin.
+
+## Verified
+
+- `pnpm run check` → no type errors.
+- `pnpm run test` → 1/1 pass (`auth.logout`).
+- `pnpm run build` → client + server build clean; server bundle shrank 32.8 kb →
+  30.3 kb with the signup code removed.
+
+---
+
+# Admin Login by Username
+
+The owner chose a **username** (`kwakubaawine`) plus a password rather than an email.
+The old login only accepted an email, so the identifier handling was widened and the
+admin account was provisioned for that username.
+
+## Auth Fix 4 — Login accepts a username or an email
+
+- **Files:** `server/db.ts` (new `getUserByLogin`), `server/routers.ts` (`auth.login`),
+  `client/src/AdminWorkspace.tsx` (`LoginGate`)
+- **Reason:** `auth.login` validated its input with an email schema and looked the user
+  up by the `email` column only. A plain username like `kwakubaawine` would be rejected
+  before it ever reached the database.
+- **Business impact:** the owner can sign in with the handle they actually chose. The
+  publishing desk is reachable without inventing a throwaway email address.
+- **Technical explanation:** added `getUserByLogin(identifier)` which matches
+  `lower(openId) = ? OR lower(email) = ?` (case-insensitive, parameterised). The login
+  input became `{ identifier, password }` (identifier is a trimmed string, not an
+  email), the error text reads "Invalid username or password.", and the client form now
+  has a single "Username or email" text field that posts `identifier`. Password hashing
+  and verification are unchanged, so the security model is identical.
+- **Real-life example:** a building intercom that lets you be buzzed in by either your
+  flat number or your name, instead of insisting on one only.
+
+## Auth Fix 5 — Provisioned the admin for that username
+
+- **Files:** `.env` (local only, gitignored), `scripts/seed.ts` (already added)
+- **Reason:** with signup gone, the admin must be created by the seed from the login
+  credentials the owner supplied.
+- **Business impact:** the owner now has a working administrator login on the live
+  database.
+- **Technical explanation:** stored the chosen username and password in the local
+  `.env` as `ADMIN_EMAIL` / `ADMIN_PASSWORD` and ran `pnpm seed`, which upserted the
+  account (`openId` = the username, `role: admin`, scrypt-hashed password) directly into
+  the Supabase database. The password itself is kept only in the gitignored `.env` and
+  is not written to this file, any committed source, or memory.
+- **Real-life example:** the locksmith cutting the one agreed key for the owner and
+  fixing it into the door, rather than leaving the choice of key to whoever arrives.
+
+## Verified (live against the Supabase-backed production build)
+
+- `pnpm seed` → "created admin account kwakubaawine".
+- `POST /api/trpc/auth.login` with the username + correct password → `200`, returns
+  `role: "admin"`, and sets the session cookie.
+- Same request with a wrong password → `401` rejected.
+- `pnpm run check` and `pnpm run build` → clean.
+
+## Note for the deployed site
+
+The admin row now exists in the shared Supabase database, so `/admin` login works on
+the deployed app as soon as these code changes are deployed. If the Vercel project
+points at a different database, run `pnpm seed` there too (with `ADMIN_EMAIL` /
+`ADMIN_PASSWORD` set in that environment).
