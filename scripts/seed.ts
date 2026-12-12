@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { articles as content } from "../client/src/lib/content";
 import { createArticle, getPublishedArticleBySlug } from "../server/db";
 

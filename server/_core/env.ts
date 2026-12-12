@@ -16,4 +16,28 @@ export const ENV = {
   get isProduction(): boolean {
     return process.env.NODE_ENV === "production";
   },
+  /** Postgres connection string (Supabase). Empty falls back to local SQLite. */
+  get databaseUrl(): string {
+    return (process.env.DATABASE_URL ?? "").trim();
+  },
+  /** Supabase project URL, used for Storage uploads. */
+  get supabaseUrl(): string {
+    return (process.env.SUPABASE_URL ?? "").trim();
+  },
+  /** Supabase service-role key. Server-side only — never expose to the client. */
+  get supabaseServiceRoleKey(): string {
+    return (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  },
+  /** Public Storage bucket that holds uploaded article images. */
+  get supabaseStorageBucket(): string {
+    return (process.env.SUPABASE_STORAGE_BUCKET ?? "article-images").trim();
+  },
+  /** True when a Postgres connection string is configured. */
+  get hasDatabaseUrl(): boolean {
+    return this.databaseUrl.length > 0;
+  },
+  /** True when Supabase Storage is fully configured. */
+  get hasSupabaseStorage(): boolean {
+    return this.supabaseUrl.length > 0 && this.supabaseServiceRoleKey.length > 0;
+  },
 };

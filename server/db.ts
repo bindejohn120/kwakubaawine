@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createRequire } from "node:module";
+import pg from "pg";
+import { ENV } from "./_core/env";
 import type {
   Article,
   ArticleStatus,
@@ -15,9 +17,11 @@ import type {
 
 // Vite (used by vitest) strips the `node:` prefix and cannot resolve the
 // `node:sqlite` builtin, so load it through Node's own loader instead of a
-// static ESM import.
-const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
-type Database = InstanceType<typeof DatabaseSync>;
+// static ESM import. SQLite is only the local dev fallback; production runs on
+// Postgres (Supabase). Loading is deferred so the module never touches
+// node:sqlite (unavailable on some serverless runtimes) when DATABASE_URL is set.
+type SqliteModule = typeof import("node:sqlite");
+type SqliteDatabase = InstanceType<SqliteModule["DatabaseSync"]>;
 
 type Row = Record<string, unknown>;
 export type UserWithSecret = User & { passwordHash: string | null };
@@ -26,9 +30,10 @@ const DB_FILE = process.env.DATABASE_FILE
   ? resolve(process.env.DATABASE_FILE)
   : resolve(process.cwd(), ".data", "app.db");
 
-let _db: Database | null = null;
+let _sqlite: SqliteDatabase | null = null;
+let _pool: pg.Pool | null = null;
 
-function migrate(db: Database): void {
+function migrate(db: SqliteDatabase): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,19 +98,60 @@ function migrate(db: Database): void {
   `);
 }
 
-/** Open (once) and migrate the local SQLite database. */
-export function getDb(): Database {
-  if (_db) return _db;
+/** Open (once) and migrate the local SQLite database (dev fallback only). */
+function getSqlite(): SqliteDatabase {
+  if (_sqlite) return _sqlite;
+  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as SqliteModule;
   mkdirSync(dirname(DB_FILE), { recursive: true });
   const db = new DatabaseSync(DB_FILE);
   db.exec("PRAGMA journal_mode = WAL;");
   migrate(db);
-  _db = db;
+  _sqlite = db;
   return db;
 }
 
-export function getDatabaseFile(): string {
-  return DB_FILE;
+/** Lazily create the shared Postgres pool (Supabase) when DATABASE_URL is set. */
+function getPool(): pg.Pool {
+  if (_pool) return _pool;
+  const isLocal = /(?:^|@)(localhost|127\.0\.0\.1)/.test(ENV.databaseUrl);
+  _pool = new pg.Pool({
+    connectionString: ENV.databaseUrl,
+    ssl: isLocal ? undefined : { rejectUnauthorized: false },
+    max: 5,
+  });
+  return _pool;
+}
+
+// Postgres folds unquoted identifiers to lowercase, so the camelCase columns
+// used throughout this file must be double-quoted when running on Postgres.
+const CAMEL_IDENTIFIERS =
+  /\b(openId|loginMethod|passwordHash|createdAt|updatedAt|lastSignedIn|coverImage|seoTitle|seoDescription|publishedAt|scheduledFor|articleId|visitorKey|uniqueVisitors|lastViewedAt)\b/g;
+
+/** Adapt our shared SQL for Postgres: quote camelCase names, `?` -> `$n`. */
+function toPgSql(sql: string): string {
+  const quoted = sql.replace(CAMEL_IDENTIFIERS, '"$1"');
+  let index = 0;
+  return quoted.replace(/\?/g, () => `$${++index}`);
+}
+
+/** Run a statement and return its rows (Postgres, or local SQLite fallback). */
+async function run(sql: string, params: unknown[] = []): Promise<Row[]> {
+  if (ENV.hasDatabaseUrl) {
+    const result = await getPool().query(toPgSql(sql), params as never[]);
+    return result.rows as Row[];
+  }
+  const statement = getSqlite().prepare(sql);
+  if (/^\s*(select|with)/i.test(sql) || /\breturning\b/i.test(sql)) {
+    return statement.all(...(params as never[])) as Row[];
+  }
+  statement.run(...(params as never[]));
+  return [];
+}
+
+/** Run a statement and return the first row, if any. */
+async function first(sql: string, params: unknown[] = []): Promise<Row | undefined> {
+  const rows = await run(sql, params);
+  return rows[0];
 }
 
 const iso = (value?: Date | null): string | null => (value ? value.toISOString() : null);
@@ -161,26 +207,25 @@ function mapContactMessage(row: Row): ContactMessage {
 // --- Users -----------------------------------------------------------------
 
 export async function countUsers(): Promise<number> {
-  const row = getDb().prepare("SELECT COUNT(*) AS c FROM users").get() as Row;
-  return Number(row.c ?? 0);
+  const row = await first("SELECT COUNT(*) AS c FROM users");
+  return Number(row?.c ?? 0);
 }
 
 export async function getUserByOpenId(openId: string): Promise<User | undefined> {
-  const row = getDb().prepare("SELECT * FROM users WHERE openId = ? LIMIT 1").get(openId) as Row | undefined;
+  const row = await first("SELECT * FROM users WHERE openId = ? LIMIT 1", [openId]);
   return row ? mapUser(row) : undefined;
 }
 
 export async function getUserByEmail(email: string): Promise<UserWithSecret | undefined> {
-  const row = getDb().prepare("SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1").get(email) as Row | undefined;
+  const row = await first("SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1", [email]);
   if (!row) return undefined;
   return { ...mapUser(row), passwordHash: (row.passwordHash as string) ?? null };
 }
 
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) throw new Error("User openId is required for upsert");
-  const db = getDb();
   const now = new Date().toISOString();
-  const existing = db.prepare("SELECT id FROM users WHERE openId = ? LIMIT 1").get(user.openId);
+  const existing = await first("SELECT id FROM users WHERE openId = ? LIMIT 1", [user.openId]);
 
   if (existing) {
     const sets: string[] = [];
@@ -197,23 +242,24 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (user.lastSignedIn !== undefined) assign("lastSignedIn", iso(user.lastSignedIn));
     assign("updatedAt", now);
     params.push(user.openId);
-    db.prepare(`UPDATE users SET ${sets.join(", ")} WHERE openId = ?`).run(...(params as never[]));
+    await run(`UPDATE users SET ${sets.join(", ")} WHERE openId = ?`, params);
     return;
   }
 
-  db.prepare(
+  await run(
     `INSERT INTO users (openId, name, email, loginMethod, passwordHash, role, createdAt, updatedAt, lastSignedIn)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    user.openId,
-    user.name ?? null,
-    user.email ?? null,
-    user.loginMethod ?? null,
-    user.passwordHash ?? null,
-    user.role ?? "user",
-    now,
-    now,
-    iso(user.lastSignedIn) ?? now
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      user.openId,
+      user.name ?? null,
+      user.email ?? null,
+      user.loginMethod ?? null,
+      user.passwordHash ?? null,
+      user.role ?? "user",
+      now,
+      now,
+      iso(user.lastSignedIn) ?? now,
+    ]
   );
 }
 
@@ -239,51 +285,51 @@ export async function createUser(input: {
 
 export async function touchLastSignedIn(openId: string): Promise<void> {
   const now = new Date().toISOString();
-  getDb().prepare("UPDATE users SET lastSignedIn = ?, updatedAt = ? WHERE openId = ?").run(now, now, openId);
+  await run("UPDATE users SET lastSignedIn = ?, updatedAt = ? WHERE openId = ?", [now, now, openId]);
 }
 
 // --- Articles --------------------------------------------------------------
 
 export async function listPublishedArticles(): Promise<Article[]> {
-  const rows = getDb()
-    .prepare("SELECT * FROM articles WHERE status = 'published' ORDER BY publishedAt DESC, createdAt DESC")
-    .all() as Row[];
+  const rows = await run(
+    "SELECT * FROM articles WHERE status = 'published' ORDER BY publishedAt DESC, createdAt DESC"
+  );
   return rows.map(mapArticle);
 }
 
 export async function getPublishedArticleBySlug(slug: string): Promise<Article | undefined> {
-  const row = getDb()
-    .prepare("SELECT * FROM articles WHERE slug = ? AND status = 'published' LIMIT 1")
-    .get(slug) as Row | undefined;
+  const row = await first("SELECT * FROM articles WHERE slug = ? AND status = 'published' LIMIT 1", [slug]);
   return row ? mapArticle(row) : undefined;
 }
 
 export async function createArticle(article: InsertArticle): Promise<number | undefined> {
   const now = new Date().toISOString();
-  const result = getDb().prepare(
+  const rows = await run(
     `INSERT INTO articles (slug, title, excerpt, body, category, coverImage, seoTitle, seoDescription, status, featured, publishedAt, scheduledFor, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    article.slug,
-    article.title,
-    article.excerpt,
-    article.body,
-    article.category,
-    article.coverImage ?? null,
-    article.seoTitle ?? null,
-    article.seoDescription ?? null,
-    article.status ?? "draft",
-    article.featured ?? 0,
-    iso(article.publishedAt),
-    iso(article.scheduledFor),
-    now,
-    now
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [
+      article.slug,
+      article.title,
+      article.excerpt,
+      article.body,
+      article.category,
+      article.coverImage ?? null,
+      article.seoTitle ?? null,
+      article.seoDescription ?? null,
+      article.status ?? "draft",
+      article.featured ?? 0,
+      iso(article.publishedAt),
+      iso(article.scheduledFor),
+      now,
+      now,
+    ]
   );
-  return Number(result.lastInsertRowid);
+  const id = rows[0]?.id;
+  return id != null ? Number(id) : undefined;
 }
 
 export async function listArticlesForAdmin(): Promise<Article[]> {
-  const rows = getDb().prepare("SELECT * FROM articles ORDER BY updatedAt DESC").all() as Row[];
+  const rows = await run("SELECT * FROM articles ORDER BY updatedAt DESC");
   return rows.map(mapArticle);
 }
 
@@ -308,12 +354,12 @@ export async function updateArticle(id: number, values: Partial<InsertArticle>):
   if (values.scheduledFor !== undefined) assign("scheduledFor", iso(values.scheduledFor));
   assign("updatedAt", new Date().toISOString());
   params.push(id);
-  getDb().prepare(`UPDATE articles SET ${sets.join(", ")} WHERE id = ?`).run(...(params as never[]));
+  await run(`UPDATE articles SET ${sets.join(", ")} WHERE id = ?`, params);
   return { id };
 }
 
 export async function deleteArticle(id: number): Promise<{ id: number }> {
-  getDb().prepare("DELETE FROM articles WHERE id = ?").run(id);
+  await run("DELETE FROM articles WHERE id = ?", [id]);
   return { id };
 }
 
@@ -321,47 +367,41 @@ export async function toggleArticleLike(
   articleId: number,
   visitorKey: string
 ): Promise<{ liked: boolean; count: number }> {
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT id FROM article_likes WHERE articleId = ? AND visitorKey = ? LIMIT 1")
-    .get(articleId, visitorKey);
+  const existing = await first("SELECT id FROM article_likes WHERE articleId = ? AND visitorKey = ? LIMIT 1", [
+    articleId,
+    visitorKey,
+  ]);
 
   if (existing) {
-    db.prepare("DELETE FROM article_likes WHERE articleId = ? AND visitorKey = ?").run(articleId, visitorKey);
+    await run("DELETE FROM article_likes WHERE articleId = ? AND visitorKey = ?", [articleId, visitorKey]);
   } else {
-    db.prepare("INSERT INTO article_likes (articleId, visitorKey, createdAt) VALUES (?, ?, ?)").run(
+    await run("INSERT INTO article_likes (articleId, visitorKey, createdAt) VALUES (?, ?, ?)", [
       articleId,
       visitorKey,
-      new Date().toISOString()
-    );
+      new Date().toISOString(),
+    ]);
   }
 
-  const total = db.prepare("SELECT COUNT(*) AS c FROM article_likes WHERE articleId = ?").get(articleId) as Row;
-  return { liked: !existing, count: Number(total.c ?? 0) };
+  const total = await first("SELECT COUNT(*) AS c FROM article_likes WHERE articleId = ?", [articleId]);
+  return { liked: !existing, count: Number(total?.c ?? 0) };
 }
 
 export async function getArticleLikeCount(articleId: number): Promise<number> {
-  const row = getDb().prepare("SELECT COUNT(*) AS c FROM article_likes WHERE articleId = ?").get(articleId) as Row;
-  return Number(row.c ?? 0);
+  const row = await first("SELECT COUNT(*) AS c FROM article_likes WHERE articleId = ?", [articleId]);
+  return Number(row?.c ?? 0);
 }
 
 // --- Contact ---------------------------------------------------------------
 
 export async function createContactMessage(message: InsertContactMessage): Promise<void> {
-  getDb().prepare(
-    "INSERT INTO contact_messages (name, email, subject, message, status, createdAt) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(
-    message.name,
-    message.email,
-    message.subject,
-    message.message,
-    message.status ?? "new",
-    new Date().toISOString()
+  await run(
+    "INSERT INTO contact_messages (name, email, subject, message, status, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
+    [message.name, message.email, message.subject, message.message, message.status ?? "new", new Date().toISOString()]
   );
 }
 
 export async function listContactMessages(): Promise<ContactMessage[]> {
-  const rows = getDb().prepare("SELECT * FROM contact_messages ORDER BY createdAt DESC").all() as Row[];
+  const rows = await run("SELECT * FROM contact_messages ORDER BY createdAt DESC");
   return rows.map(mapContactMessage);
 }
 
@@ -393,18 +433,21 @@ export async function recordPageView(view: {
   visitorKey?: string | null;
   referrer?: string | null;
 }): Promise<void> {
-  getDb()
-    .prepare("INSERT INTO page_views (path, articleId, visitorKey, referrer, createdAt) VALUES (?, ?, ?, ?, ?)")
-    .run(view.path, view.articleId ?? null, view.visitorKey ?? null, view.referrer ?? null, new Date().toISOString());
+  await run("INSERT INTO page_views (path, articleId, visitorKey, referrer, createdAt) VALUES (?, ?, ?, ?, ?)", [
+    view.path,
+    view.articleId ?? null,
+    view.visitorKey ?? null,
+    view.referrer ?? null,
+    new Date().toISOString(),
+  ]);
 }
 
 export async function getArticleIdBySlug(slug: string): Promise<number | undefined> {
-  const row = getDb().prepare("SELECT id FROM articles WHERE slug = ? LIMIT 1").get(slug) as Row | undefined;
+  const row = await first("SELECT id FROM articles WHERE slug = ? LIMIT 1", [slug]);
   return row ? Number(row.id) : undefined;
 }
 
 export async function getSiteAnalytics(): Promise<SiteAnalytics> {
-  const db = getDb();
   const now = new Date();
   const startOfDay = new Date(now);
   startOfDay.setHours(0, 0, 0, 0);
@@ -415,44 +458,41 @@ export async function getSiteAnalytics(): Promise<SiteAnalytics> {
     return date.toISOString();
   };
 
-  const count = (sql: string, ...params: unknown[]) =>
-    Number((db.prepare(sql).get(...(params as never[])) as Row | undefined)?.c ?? 0);
+  const count = async (sql: string, ...params: unknown[]) => Number((await first(sql, params))?.c ?? 0);
 
   const totals = {
-    views: count("SELECT COUNT(*) AS c FROM page_views"),
-    visitors: count("SELECT COUNT(DISTINCT visitorKey) AS c FROM page_views WHERE visitorKey IS NOT NULL"),
-    today: count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", startOfDay.toISOString()),
-    last7: count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", daysAgo(7)),
-    last30: count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", daysAgo(30)),
+    views: await count("SELECT COUNT(*) AS c FROM page_views"),
+    visitors: await count("SELECT COUNT(DISTINCT visitorKey) AS c FROM page_views WHERE visitorKey IS NOT NULL"),
+    today: await count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", startOfDay.toISOString()),
+    last7: await count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", daysAgo(7)),
+    last30: await count("SELECT COUNT(*) AS c FROM page_views WHERE createdAt >= ?", daysAgo(30)),
   };
 
-  const dailyRows = db
-    .prepare(
-      "SELECT substr(createdAt, 1, 10) AS date, COUNT(*) AS views, COUNT(DISTINCT visitorKey) AS visitors FROM page_views WHERE createdAt >= ? GROUP BY date ORDER BY date"
-    )
-    .all(daysAgo(14)) as Row[];
-  const daily: AnalyticsDailyPoint[] = dailyRows.map(row => ({
-    date: String(row.date),
-    views: Number(row.views),
-    visitors: Number(row.visitors),
-  }));
+  const dailyRows = await run("SELECT createdAt, visitorKey FROM page_views WHERE createdAt >= ?", [daysAgo(14)]);
+  const dailyBuckets = new Map<string, { views: number; visitors: Set<string> }>();
+  for (const row of dailyRows) {
+    const date = new Date(String(row.createdAt)).toISOString().slice(0, 10);
+    const bucket = dailyBuckets.get(date) ?? { views: 0, visitors: new Set<string>() };
+    bucket.views += 1;
+    if (row.visitorKey != null) bucket.visitors.add(String(row.visitorKey));
+    dailyBuckets.set(date, bucket);
+  }
+  const daily: AnalyticsDailyPoint[] = [...dailyBuckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, bucket]) => ({ date, views: bucket.views, visitors: bucket.visitors.size }));
 
-  const topRows = db
-    .prepare("SELECT path, COUNT(*) AS views FROM page_views GROUP BY path ORDER BY views DESC LIMIT 8")
-    .all() as Row[];
+  const topRows = await run("SELECT path, COUNT(*) AS views FROM page_views GROUP BY path ORDER BY views DESC LIMIT 8");
   const topPages: AnalyticsTopPage[] = topRows.map(row => ({ path: String(row.path), views: Number(row.views) }));
 
-  const postRows = db
-    .prepare(
-      `SELECT a.id, a.slug, a.title, a.status,
-        (SELECT COUNT(*) FROM page_views pv WHERE pv.articleId = a.id) AS views,
-        (SELECT COUNT(DISTINCT pv.visitorKey) FROM page_views pv WHERE pv.articleId = a.id AND pv.visitorKey IS NOT NULL) AS uniqueVisitors,
-        (SELECT COUNT(*) FROM article_likes al WHERE al.articleId = a.id) AS likes,
-        (SELECT MAX(pv.createdAt) FROM page_views pv WHERE pv.articleId = a.id) AS lastViewedAt
-      FROM articles a
-      ORDER BY views DESC, a.updatedAt DESC`
-    )
-    .all() as Row[];
+  const postRows = await run(
+    `SELECT a.id, a.slug, a.title, a.status,
+      (SELECT COUNT(*) FROM page_views pv WHERE pv.articleId = a.id) AS views,
+      (SELECT COUNT(DISTINCT pv.visitorKey) FROM page_views pv WHERE pv.articleId = a.id AND pv.visitorKey IS NOT NULL) AS uniqueVisitors,
+      (SELECT COUNT(*) FROM article_likes al WHERE al.articleId = a.id) AS likes,
+      (SELECT MAX(pv.createdAt) FROM page_views pv WHERE pv.articleId = a.id) AS lastViewedAt
+    FROM articles a
+    ORDER BY views DESC, a.updatedAt DESC`
+  );
   const posts: AnalyticsPostMetric[] = postRows.map(row => ({
     articleId: Number(row.id),
     slug: String(row.slug),
@@ -461,7 +501,7 @@ export async function getSiteAnalytics(): Promise<SiteAnalytics> {
     views: Number(row.views),
     uniqueVisitors: Number(row.uniqueVisitors),
     likes: Number(row.likes),
-    lastViewedAt: row.lastViewedAt ? String(row.lastViewedAt) : null,
+    lastViewedAt: row.lastViewedAt ? new Date(String(row.lastViewedAt)).toISOString() : null,
   }));
 
   return { totals, daily, topPages, posts, generatedAt: now.toISOString() };

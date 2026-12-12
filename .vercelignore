@@ -5,3 +5,15 @@ dist
 .trae
 .log
 .figma
+# Secrets: keep local env files out of the deployment package. Production values
+# live in Vercel's Environment Variables, not in an uploaded .env. Without this,
+# a `vercel` CLI deploy can carry the real Supabase service-role key, database
+# password and SESSION_SECRET up to the hosted function.
+.env
+.env.local
+.env.*.local
+# Local-only runtime state and tooling caches that must not ship.
+.data
+.uploads
+uploads
+.vercel-sim
