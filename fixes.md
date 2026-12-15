@@ -580,3 +580,28 @@ is registration/delegation, not the deploy — Verisign RDAP answers **404** for
 `vercel domains verify` returns `invalid_configuration` with no nameservers set. By contrast,
 Fixes 6–8 changed `SESSION_SECRET` and server code, and the secret change is exactly the
 case that requires a redeploy to take effect.
+
+## Production verification — commit `b2e1cfe`, 15 Dec 2026
+
+Deployment `dpl_CdkzxWP5aaNwXrnRVGZHJeXvu6fc` reached state **READY** for target
+`production` (earlier attempts show `ERROR`, so readiness was confirmed rather than
+assumed). Probed against the live host:
+
+| Check | Result |
+| --- | --- |
+| Anonymous `auth.me` | `null` — no phantom user |
+| Anonymous `admin.listArticles` | **403** |
+| Admin login with real credentials | **200** — owner was *not* locked out by the rotation |
+| Session cookie `Max-Age` | **43200** (12 h), was 31536000 |
+| Cookie forged with the leaked placeholder secret | **403** — the hole from Fix 6 is closed |
+| Real signed-in `admin.listArticles` | **200** — the desk still works |
+| Live client bundle | contains `Sign out`, `Checking your session`, `admin-signout`, `12-hour session` |
+
+The bundle hash on Vercel (`index-BzpY2meT.js`) differs from the locally built
+`index-PNJ6xj2w.js` because Vercel rebuilds the client in its own environment; the
+content checks above are what prove the new UI shipped.
+
+**What you must do once:** every previously signed-in browser — including yours — now has an
+invalid cookie, so the next visit to `/admin` will show the login form. Sign in with the
+same username and password as before; they are unchanged. If you want to confirm nobody used
+the leaked key, review the Vercel function logs for the window before this deployment.
