@@ -1,9 +1,25 @@
 // Runtime configuration for the standalone app. Every value has a working
 // default so the project runs from the terminal without any platform services.
 export const ENV = {
-  /** Secret used to sign session cookies. Override with SESSION_SECRET in production. */
+  /**
+   * Secret used to sign session cookies. Override with SESSION_SECRET in production.
+   *
+   * Hardening after the 15 Dec 2026 incident: production used a placeholder value that
+   * was also printed in a committed document, so anyone with repository read access
+   * could mint a valid admin cookie. A guessable or missing secret must now stop the
+   * app instead of degrading quietly, so production throws rather than falling back to
+   * the literal below. createContext() already treats a failed authentication as
+   * "no user", so this fails closed (login form) rather than open.
+   */
   get sessionSecret(): string {
-    return process.env.SESSION_SECRET ?? process.env.MANUS_JWT_SECRET ?? "kwakubaawine-local-dev-secret";
+    const secret = (process.env.SESSION_SECRET ?? process.env.MANUS_JWT_SECRET ?? "").trim();
+    if (this.isProduction && secret.length < 32) {
+      throw new Error(
+        "SESSION_SECRET is missing or too short for production. Set a random value of at least 32 characters (e.g. `node -p \"require('crypto').randomBytes(48).toString('base64url')\"`)."
+      );
+    }
+    // Local development only: a fixed, non-production key so `pnpm dev` works with no .env.
+    return secret || "kwakubaawine-local-dev-secret";
   },
   /** Alias kept for the session helper. */
   get cookieSecret(): string {

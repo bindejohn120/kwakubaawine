@@ -63,10 +63,12 @@ These are actions only you can take (they need your Vercel account and secrets):
    - `DATABASE_URL` — use the **pooled** Supabase string (host contains `-pooler`,
      port 6543) so serverless functions don't exhaust connections.
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`.
-   - `SESSION_SECRET` — **change this now.** It is still the placeholder
-     `kwakubaawine-change-this-to-a-long-random-string` in both `.env` and
-     `.env.example`. Generate a long random value; anyone who knows the default can
-     forge an admin session cookie.
+   - `SESSION_SECRET` — **rotated on 15 Dec 2026** (see Deploy Fix 6 below). It was
+     the placeholder default, and its literal value had been written into this file,
+     which meant anyone reading the repository could forge an admin session cookie.
+     It is now a random value stored only as a Vercel **Secret** (unreadable back out
+     of the dashboard) plus the gitignored local `.env`. Never write a real secret
+     value into a committed document again — name the variable, never its contents.
    - Optionally `OWNER_EMAIL` so the first matching signup becomes admin.
 3. **Commit the deployment files.** `api/index.ts`, `supabase/`, and the edits to
    `vercel.json`, `package.json`, and `server/*` are still **uncommitted**.
@@ -452,3 +454,129 @@ root tsconfig.
 - **Real-life example:** you kept repainting the shop's front door a new colour, but the
   door was locked from inside so customers still saw the old paint. The real fix was to
   unlock the door (make the build actually succeed and deploy), not pick another colour.
+
+## Deploy Fix 6 — The admin key was published in the repo (critical)
+
+- **Files:** Vercel env `SESSION_SECRET` (Production + Preview, now type *Secret*),
+  `.env` (gitignored), `fixes.md` (secret removed from this document)
+- **Reason:** the report was "the admin login is broken, it opens without credentials".
+  The login gate was **not** bypassed: anonymous `auth.me` returns `null` and anonymous
+  `admin.listArticles` returns **403**, and the client guard
+  (`if (!auth.data) return <LoginGate />`) was present in the live bundle. What *was*
+  true is far worse — production signed session cookies with
+  `kwakubaawine-change-this-to-a-long-random-string`, and that literal value was printed
+  in this committed file. I proved the hole by minting a JWT for the admin account with
+  that published string and calling the live API: `admin.listArticles` went from **403**
+  to **200 with real article data**. The same token signed with the `env.ts` fallback
+  string stayed **403**, which confirmed the placeholder was the live signing key rather
+  than a coincidence. Anyone with read access to the GitHub repository could therefore
+  hand themselves full admin rights without ever knowing the password.
+- **Business impact:** total takeover of the publishing desk — an outsider could publish,
+  edit or delete posts and upload images while appearing to be the owner. Your database
+  credentials and Supabase service key did **not** leak (`.env` is properly gitignored);
+  only this one value did. Every session issued before the rotation was untrustworthy,
+  which is why the rotation is itself the containment step.
+- **Technical explanation:** the admin check is a signed JWT (`alg: HS256`) whose
+  signature is an HMAC of the token body keyed by `SESSION_SECRET` — see
+  `sdk.signSession` / `sdk.verifySession`. Authorisation (`adminProcedure`) trusts the
+  `openId` inside that token, so the only thing standing between a stranger and the
+  `role: "admin"` row is the secrecy of the key. Reusing a value that is committed in the
+  repository destroys that property completely: the password hash in `users` is never
+  consulted for an already-signed cookie. A 48-byte base64url value was generated with
+  the .NET CSPRNG and stored via `vercel env add SESSION_SECRET --type secret`, so it is
+  now write-only in the dashboard (shown as *Hidden*, cannot be read back out), and the
+  same value went into the local `.env` so development stays in step. Rotating the key
+  invalidates every existing cookie — all previously forged or leaked sessions die at once.
+- **Real-life example:** a landlord who keeps the spare house key on a hook in the shop's
+  back room, and writes "spare key hangs behind the second shelf" on the public notice
+  board. Anyone who reads the board can walk into your house, and your door lock is
+  perfect. Changing the lock and taking the notice down is the fix — telling people where
+  the key hangs is exactly as bad as losing the key.
+
+## Deploy Fix 7 — Production now refuses to run on a guessable secret
+
+- **Files:** `server/_core/env.ts`
+- **Reason:** Fix 6 could silently come back. `sessionSecret` fell through to the literal
+  `"kwakubaawine-local-dev-secret"` whenever `SESSION_SECRET` was absent, so deleting or
+  mistyping the environment variable would quietly restore a key that is readable in this
+  repository — a security failure that looks like a working site.
+- **Business impact:** a missing secret now breaks login loudly instead of silently
+  minting cookies anyone can forge. A loud failure is recoverable; a silent, guessable
+  session key is not.
+- **Technical explanation:** the getter now reads the environment, and when
+  `isProduction` is true and the value is shorter than 32 characters it throws instead of
+  returning a fallback. Under `NODE_ENV !== "production"` the fixed dev key is still
+  returned so `pnpm dev` needs no setup. Failing closed is safe here because
+  `createContext` wraps `sdk.authenticateRequest` in `try/catch` and maps any throw to
+  `user = null`, so a broken secret yields the login form rather than elevated access;
+  `verifySession` also returns early on an absent cookie, so public pages and
+  `/api/health` never touch the secret and stay healthy.
+- **Real-life example:** a market stall that shuts its hatch when the safe combination is
+  forgotten, instead of running on the combination printed on the delivery box. Customers
+  see a closed stall and come back tomorrow; nobody helps themselves to the till.
+
+## Deploy Fix 8 — Admin sessions shortened from one year to twelve hours
+
+- **Files:** `shared/const.ts` (`SESSION_TTL_MS`), `server/routers.ts`, `server/_core/sdk.ts`
+- **Reason:** `auth.login` reused `ONE_YEAR_MS` for both the JWT `exp` claim and the
+  cookie `maxAge`. A sign-in therefore stayed valid for 365 days, which is the direct
+  cause of the symptom that opened this investigation — opening `/admin` days later
+  dropped straight into the dashboard and looked like a gate that asked for nothing.
+- **Business impact:** the owner re-authenticates each day instead of holding a
+  near-permanent credential. A laptop left unlocked, a borrowed phone, or a stolen cookie
+  now exposes the desk for hours rather than a year, and the rotation in Fix 6 can never
+  be undone by an old cookie that refuses to expire.
+- **Technical explanation:** a new `SESSION_TTL_MS = 1000 * 60 * 60 * 12` is used for both
+  `sdk.createSessionToken({ expiresInMs })` and `res.cookie({ maxAge })`, and
+  `sdk.signSession`'s own default was switched to the same constant so any future caller
+  that forgets to pass an expiry inherits the policy instead of a year. The two values are
+  deliberately kept together: `maxAge` only tells the browser when to discard the cookie,
+  while `exp` is what the server actually enforces, and letting them drift produces either
+  a cookie the server rejects or a token the browser keeps past its validity.
+  `ONE_YEAR_MS` is left exported because `client/src/const.ts` re-exports it.
+- **Real-life example:** a cleaning firm that used to hand a new contractor a copy of the
+  shop's front door key, valid forever. Now they issue a pass that stops working at
+  closing time. The honest cleaner comes back tomorrow and asks for a pass; a copied key
+  is worthless by morning.
+
+## Deploy Fix 9 — The desk now shows who is signed in, and lets you sign out
+
+- **Files:** `client/src/AdminWorkspace.tsx`, `client/src/index.css`
+- **Reason:** two separate gaps made a healthy gate indistinguishable from a broken one.
+  First, `auth.isLoading` was not handled, so a signed-in visitor rendered the
+  "Welcome back." form for a moment before the workspace appeared — visually identical to
+  a bypass. Second, the workspace had **no sign-out control at all**: `auth.logout` exists
+  server-side and the template hook `client/src/_core/hooks/useAuth.ts` calls it, but that
+  hook belongs to the unused `DashboardLayout` scaffold, so `AdminWorkspace` never rendered
+  one. There was also nothing naming the current identity. You literally could not log out
+  of your own admin area without clearing browser storage.
+- **Business impact:** the owner can tell "already signed in" from "not protected", and
+  can end a session on a shared or borrowed device. The confusion that started this whole
+  security review would have been a five-second check instead.
+- **Technical explanation:** while `auth.me` is in flight the component now returns a
+  neutral "Checking your session…" placeholder using the existing `.admin-shell` /
+  `.admin-gate` styles, so the login form is only ever shown for a genuine
+  `!auth.data`. A `trpc.auth.logout.useMutation` clears the cookie server-side, and its
+  `onSuccess` writes `utils.auth.me.setData(undefined, null)` so the cached identity
+  becomes null immediately — the existing `if (!auth.data) return <LoginGate />` then
+  swaps the view without waiting for a refetch round-trip. The topbar renders the signed-in
+  name (`auth.data.name || auth.data.openId`), the role and session window, and a
+  `Sign out` button disabled while the mutation is pending. New `.admin-user` /
+  `.admin-user-id` / `.admin-signout` rules follow the sibling `.admin-tabs` conventions
+  (pill border, uppercase small caps, white inversion on hover) and drop the divider inside
+  the existing narrow-width media query where the row wraps.
+- **Real-life example:** a back office that used to swing open with no name on the door and
+  no way to lock up at night, so the owner assumed anyone could walk in. It now shows who
+  is sitting at the desk and has a bolt on the inside. The room was always locked to
+  strangers; you simply could not see that, or leave.
+
+## Note — a custom domain does not need a redeploy, an environment variable does
+
+Adding `kwakubaawine.com` needed no rebuild: Vercel had already aliased both
+`kwakubaawine.com` and `www.kwakubaawine.com` to the healthy production deployment, and the
+app uses relative `/api/trpc` URLs with host-scoped cookies. What still blocks that domain
+is registration/delegation, not the deploy — Verisign RDAP answers **404** for
+`kwakubaawine.com` and both 8.8.8.8 and 1.1.1.1 report `Non-existent domain`, while
+`vercel domains verify` returns `invalid_configuration` with no nameservers set. By contrast,
+Fixes 6–8 changed `SESSION_SECRET` and server code, and the secret change is exactly the
+case that requires a redeploy to take effect.

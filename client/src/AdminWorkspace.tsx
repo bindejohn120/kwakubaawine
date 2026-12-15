@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowUpRight, BarChart3, ImagePlus, LogIn, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, ImagePlus, LogIn, LogOut, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
 import { Link } from "wouter";
 import { trpc } from "./lib/trpc";
 
@@ -164,6 +164,17 @@ function AnalyticsPanel() {
 
 export default function AdminWorkspace() {
   const auth = trpc.auth.me.useQuery();
+  const utils = trpc.useUtils();
+  // Signing out was previously impossible from this screen. The server exposes
+  // auth.logout and the template hook calls it, but the workspace rendered no
+  // control, so a one-year cookie could never be cleared by hand. Seeding the
+  // cached identity to null on success flips the view back to the login gate
+  // immediately, rather than leaving the dashboard visible until the next refetch.
+  const logout = trpc.auth.logout.useMutation({
+    onSuccess: () => {
+      utils.auth.me.setData(undefined, null);
+    },
+  });
   const articles = trpc.admin.listArticles.useQuery(undefined, { enabled: Boolean(auth.data) });
   const createArticle = trpc.admin.createArticle.useMutation({
     onSuccess: () => {
@@ -273,6 +284,22 @@ export default function AdminWorkspace() {
 
   const busy = createArticle.isPending || updateArticle.isPending || uploadImage.isPending;
 
+  // Render a neutral placeholder while the session check is in flight. Falling
+  // straight through to LoginGate here made an already-authenticated owner see a
+  // "Welcome back" flash and then the dashboard, which is exactly what made a
+  // correctly enforced gate look like one that had been bypassed.
+  if (auth.isLoading) {
+    return (
+      <main className="admin-shell">
+        <div className="container admin-inner admin-gate">
+          <div className="admin-badge">KWAKUBAAWINE / ADMIN</div>
+          <p className="admin-muted">Checking your session…</p>
+        </div>
+      </main>
+    );
+  }
+
+  // Fail closed: no verified session means the form, never the workspace.
   if (!auth.data) {
     return <LoginGate />;
   }
@@ -287,6 +314,17 @@ export default function AdminWorkspace() {
             <p>Create, edit and publish posts — and track how the archive performs.</p>
           </div>
           <div className="admin-topbar-actions">
+            {/* Names the active identity so "already signed in" is visible, and offers
+                the only way to end that session without clearing browser storage. */}
+            <div className="admin-user">
+              <span className="admin-user-id">
+                <strong>{auth.data.name || auth.data.openId}</strong>
+                <small>Administrator · 12-hour session</small>
+              </span>
+              <button className="admin-signout" onClick={() => logout.mutate()} disabled={logout.isPending}>
+                <LogOut size={15} /> {logout.isPending ? "Signing out…" : "Sign out"}
+              </button>
+            </div>
             <div className="admin-tabs">
               <button className={view === "content" ? "active" : ""} onClick={() => setView("content")}>Content</button>
               <button className={view === "analytics" ? "active" : ""} onClick={() => setView("analytics")}><BarChart3 size={15} /> Analytics</button>

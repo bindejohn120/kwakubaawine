@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { COOKIE_NAME, ONE_YEAR_MS } from "../shared/const";
+import { COOKIE_NAME, SESSION_TTL_MS } from "../shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { verifyPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
@@ -38,8 +38,12 @@ export const appRouter = router({
         if (!user || !verifyPassword(input.password, user.passwordHash)) {
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password." });
         }
-        const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: ONE_YEAR_MS });
-        ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
+        // Both the signed token and the browser cookie now carry the same 12-hour
+        // lifetime. They must agree: the JWT `exp` claim is what the server honours,
+        // while `maxAge` is what the browser stores. Setting only one would leave a
+        // cookie the server rejects, or a token the browser keeps beyond its validity.
+        const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: SESSION_TTL_MS });
+        ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: SESSION_TTL_MS });
         const { passwordHash: _passwordHash, ...safeUser } = user;
         return safeUser;
       }),

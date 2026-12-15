@@ -67179,6 +67179,7 @@ function date4(params) {
 // shared/const.ts
 var COOKIE_NAME = "webdev_app_session";
 var ONE_YEAR_MS = 1e3 * 60 * 60 * 24 * 365;
+var SESSION_TTL_MS = 1e3 * 60 * 60 * 12;
 var UNAUTHED_ERR_MSG = "Please login (10001)";
 var NOT_ADMIN_ERR_MSG = "You do not have required permission (10002)";
 
@@ -68583,9 +68584,24 @@ var esm_default = import_lib.default;
 
 // server/_core/env.ts
 var ENV = {
-  /** Secret used to sign session cookies. Override with SESSION_SECRET in production. */
+  /**
+   * Secret used to sign session cookies. Override with SESSION_SECRET in production.
+   *
+   * Hardening after the 15 Dec 2026 incident: production used a placeholder value that
+   * was also printed in a committed document, so anyone with repository read access
+   * could mint a valid admin cookie. A guessable or missing secret must now stop the
+   * app instead of degrading quietly, so production throws rather than falling back to
+   * the literal below. createContext() already treats a failed authentication as
+   * "no user", so this fails closed (login form) rather than open.
+   */
   get sessionSecret() {
-    return process.env.SESSION_SECRET ?? process.env.MANUS_JWT_SECRET ?? "kwakubaawine-local-dev-secret";
+    const secret = (process.env.SESSION_SECRET ?? process.env.MANUS_JWT_SECRET ?? "").trim();
+    if (this.isProduction && secret.length < 32) {
+      throw new Error(
+        "SESSION_SECRET is missing or too short for production. Set a random value of at least 32 characters (e.g. `node -p \"require('crypto').randomBytes(48).toString('base64url')\"`)."
+      );
+    }
+    return secret || "kwakubaawine-local-dev-secret";
   },
   /** Alias kept for the session helper. */
   get cookieSecret() {
@@ -68968,7 +68984,7 @@ var SDKServer = class {
   }
   async signSession(payload, options = {}) {
     const issuedAt = Date.now();
-    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    const expiresInMs = options.expiresInMs ?? SESSION_TTL_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1e3);
     return new SignJWT({ openId: payload.openId, name: payload.name }).setProtectedHeader({ alg: "HS256", typ: "JWT" }).setIssuedAt(Math.floor(issuedAt / 1e3)).setExpirationTime(expirationSeconds).sign(this.getSessionSecret());
   }
@@ -77444,8 +77460,8 @@ var appRouter = router({
       if (!user || !verifyPassword(input2.password, user.passwordHash)) {
         throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password." });
       }
-      const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: ONE_YEAR_MS });
-      ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
+      const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "", expiresInMs: SESSION_TTL_MS });
+      ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: SESSION_TTL_MS });
       const { passwordHash: _passwordHash, ...safeUser } = user;
       return safeUser;
     }),
