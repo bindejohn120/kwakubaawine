@@ -203,6 +203,26 @@ em{font-style:italic;color:var(--gold)}
 .about-sections span{font-family:var(--serif);font-size:14px;font-weight:600;color:var(--gold)}
 .about-sections h3{margin:0 0 6px;font-size:22px}
 .about-sections p{margin:0;font-size:14px;color:var(--muted)}
+/* Biography additions: the aside now carries a role line, a definition list of
+   vitals and the two institutions attended, so the reader gets the facts without
+   scrolling the prose. Rule treatments follow .archive-row / .about-sections —
+   hairline separators rather than boxes, to keep the editorial register. */
+.about-role{margin:18px 0 0;font-size:11px;letter-spacing:.06em;color:var(--gold);text-transform:uppercase}
+.vitals{margin:24px 0 0;border-top:1px solid var(--line)}
+.vitals>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line)}
+.vitals dt{font-size:9px;text-transform:uppercase;letter-spacing:.16em;color:var(--faint)}
+.vitals dd{margin:0;text-align:right;font-size:13px;line-height:1.5;color:var(--ink-2)}
+.vitals-heading{margin:26px 0 12px;font-size:9px;text-transform:uppercase;letter-spacing:.16em;color:var(--faint)}
+.vitals-education{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:13px}
+.vitals-education strong{display:block;font-size:13px;font-weight:600;line-height:1.4;color:var(--ink)}
+.vitals-education span{display:block;margin-top:2px;font-size:11px;color:var(--muted)}
+/* Career record: year column against the appointment, so four decades of postings
+   stay scannable. Ordered list keeps the sequence meaningful for screen readers. */
+.timeline{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.timeline>li{display:grid;grid-template-columns:110px 1fr;gap:28px;padding:22px 0;border-bottom:1px solid var(--line)}
+.timeline-year{font-family:var(--serif);font-size:22px;line-height:1.3;color:var(--gold)}
+.timeline-body strong{display:block;font-family:var(--serif);font-size:19px;font-weight:600;line-height:1.4;color:var(--ink)}
+.timeline-place{display:block;margin-top:5px;font-size:10px;text-transform:uppercase;letter-spacing:.16em;color:var(--muted)}
 
 /* ---------- archive (filters + list) ---------- */
 .filters{display:flex;align-items:center;justify-content:space-between;gap:32px;padding-bottom:24px;
@@ -494,6 +514,10 @@ form .button{margin-top:10px}
   .admin-shell{padding:80px 0}
   .admin-gate h1{font-size:38px}
   .image-dropzone{min-height:180px}
+  /* Biography: the year column steals width from the appointment title on a phone,
+     and the aside narrows, so both drop to a single stacked column. */
+  .timeline>li{grid-template-columns:1fr;gap:5px}
+  .vitals dd{text-align:left}
 }
 @media(prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}

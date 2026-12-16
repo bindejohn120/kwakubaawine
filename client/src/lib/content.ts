@@ -81,12 +81,58 @@ export const articles: Article[] = [
 ];
 
 export const author = {
-  name: "Kwakubaawine",
-  shortName: "Kwakubaawine",
-  role: "Retired security intelligence professional & public commentator",
-  location: "Upper West Region, Ghana",
-  bio: "A considered space for reflections on leadership, national development, public responsibility and the lessons that become clearer with time — rooted in the memory, culture and civic life of Ghana’s Upper West Region.",
+  name: "Kwaku Baawine",
+  shortName: "Kwaku Baawine",
+  role: "Retired security & intelligence professional · Public commentator",
+  location: "Lambussie / Wa, Upper West Region, Ghana",
+  /** ISO date of birth. Age is derived from this so the page can never report a stale number. */
+  bornAt: "1948-08-23",
+  birthPlace: "Accra, Ghana",
+  hometown: "Lambussie, Upper West Region",
+  children: 4,
+  /** Institutions as supplied by the owner; no degrees or years were claimed, so none are invented here. */
+  education: [
+    { school: "American University in Cairo (AUC)", place: "Cairo, Egypt" },
+    { school: "Ghana Institute of Management and Public Administration (GIMPA)", place: "Accra, Ghana" },
+  ],
+  bio: "Nearly four decades in Ghana's public service — in external intelligence, the diplomatic service, public health administration, disaster management and national security analysis. This archive gathers the judgement those years produced: what it takes to see clearly, to serve patiently, and to leave an institution stronger than you found it.",
 };
+
+/* --- Career record ----------------------------------------------------------
+   Appointments supplied by the owner: title, place and the year the post began.
+   Nothing here describes operations, methods, sources or the content of any
+   classified work; the record is limited to the fact of each appointment. */
+export type CareerStep = { year: string; role: string; place?: string };
+
+export const careerTimeline: CareerStep[] = [
+  { year: "1969", role: "External Intelligence Officer, Research Department", place: "Accra" },
+  { year: "1972", role: "Diplomat, Ghana Embassy", place: "Beirut, Lebanon" },
+  { year: "1976", role: "Special assignment", place: "Cairo, Egypt" },
+  { year: "1981", role: "Consular Officer, Ghana Embassy", place: "Jeddah, Saudi Arabia" },
+  { year: "1982", role: "Head of Embassy, Ghana Embassy — with concurrent accreditation to Kuwait", place: "Saudi Arabia" },
+  { year: "1985", role: "Special posting, Ministry of Health", place: "Accra" },
+  { year: "1988", role: "Principal Administrative Officer, Ghana Guinea Worm Project", place: "Ghana" },
+  { year: "1998", role: "Deputy Chief Disaster Management Officer, National Disaster Management Organization (NADMO)", place: "Wa" },
+  { year: "2004", role: "Chief Disaster Management Officer, National Disaster Management Organization (NADMO)", place: "Wa" },
+  { year: "2007", role: "Principal Security Analyst, National Security Council of Ghana", place: "Accra" },
+  { year: "2007", role: "Regional Security Coordinator, Upper West Region", place: "Wa" },
+];
+
+/**
+ * Completed years of age, calculated from an ISO date.
+ * Uses UTC parts throughout because `new Date("1948-08-23")` parses as UTC midnight:
+ * mixing it with local getters could report a birthday a day early and flicker the
+ * displayed age around 23 August.
+ */
+export function currentAge(bornAt: string, now: Date = new Date()): number {
+  const born = new Date(bornAt);
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  const hasHadBirthday =
+    now.getUTCMonth() > born.getUTCMonth() ||
+    (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() >= born.getUTCDate());
+  if (!hasHadBirthday) age -= 1;
+  return age;
+}
 
 export function getArticle(slug: string) {
   return articles.find((article) => article.slug === slug);

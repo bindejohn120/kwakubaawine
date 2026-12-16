@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Heart, Menu, Search, Share2, Sparkles, X } from "lucide-react";
-import { articles, author, getArticle, type Article } from "./lib/content";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Heart, Menu, Search, Share2, ShieldCheck, X } from "lucide-react";
+import { articles, author, careerTimeline, currentAge, getArticle, type Article } from "./lib/content";
 import { trpc } from "./lib/trpc";
 import AdminWorkspace from "./AdminWorkspace";
 import "./index.css";
@@ -71,14 +71,85 @@ function Eyebrow({ children }: { children: React.ReactNode }) { return <p classN
 function ArticleCard({ article, featured = false }: { article: Article; featured?: boolean }) { return <Link href={`/articles/${article.slug}`} className={featured ? "article-card featured-card" : "article-card"}><div className={`article-image ${article.accent}`} style={{ backgroundImage: `url(${article.image})` }}><span>{article.category}</span></div><div className="article-card-content"><p className="article-meta">{article.date} <span>·</span> {article.readTime}</p><h3>{article.title}</h3><p>{article.excerpt}</p><span className="read-link">Read essay <ArrowUpRight size={15} /></span></div></Link>; }
 
 function Home() { const { items } = useSiteArticles(); const featured = items.find(article => article.featured) ?? items[0]; const latest = items.filter(article => article.slug !== featured?.slug).slice(0, 3); return <><Header /><main id="main">
-  <section className="hero"><div className="container hero-grid"><div className="hero-copy"><Eyebrow>Personal archive · Upper West, Ghana</Eyebrow><h1>A life of service. <em>A legacy for the public good.</em></h1><p className="hero-lede">A considered space for reflections on leadership, national development, public responsibility and the lessons that become clearer with time.</p><div className="hero-actions"><Link className="button button-dark" href="/articles">Explore articles <ArrowUpRight size={17} /></Link><Link className="text-link" href="/about">Read the story <ArrowUpRight size={15} /></Link></div></div><div className="portrait-card"><div className="portrait-frame"><img src="/heritage/owner-portrait.png" alt="Portrait of the owner" /></div><div className="portrait-caption"><span>01 / 04</span><span>Experience · Perspective · Legacy</span></div></div></div></section>
+  <section className="hero"><div className="container hero-grid"><div className="hero-copy"><Eyebrow>Personal archive · Upper West, Ghana</Eyebrow><h1>A life of service. <em>A legacy for the public good.</em></h1><p className="hero-lede">The personal archive of Kwaku Baawine — reflections on leadership, national development, public responsibility and the lessons that become clearer with time, written by a career public servant.</p><div className="hero-actions"><Link className="button button-dark" href="/articles">Explore articles <ArrowUpRight size={17} /></Link><Link className="text-link" href="/about">Read the story <ArrowUpRight size={15} /></Link></div></div><div className="portrait-card"><div className="portrait-frame"><img src="/heritage/owner-portrait.png" alt="Portrait of Kwaku Baawine" /></div><div className="portrait-caption"><span>01 / 04</span><span>Kwaku Baawine · born Accra, 1948</span></div></div></div></section>
   <section className="intro-band"><div className="container intro-grid"><div><Eyebrow>A note from the archive</Eyebrow></div><p>“The most useful experience is the kind that is made available to others — carefully, honestly and with a sense of responsibility.”</p></div></section>
   <section className="section"><div className="container"><div className="section-heading"><div><Eyebrow>Featured essay</Eyebrow><h2>Perspective for the present moment.</h2></div><Link className="text-link" href="/articles">View all articles <ArrowUpRight size={15} /></Link></div>{featured && <ArticleCard article={featured} featured />}</div></section>
   <section className="section section-paper"><div className="container"><div className="section-heading"><div><Eyebrow>Latest publications</Eyebrow><h2>Notes worth sitting with.</h2></div></div><div className="article-grid">{latest.map(article => <ArticleCard key={article.slug} article={article} />)}</div></div></section>
   <section className="legacy-section"><div className="container legacy-grid"><div><Eyebrow>The philosophy</Eyebrow><h2>Influence is not volume. It is <em>consequence.</em></h2></div><div><p>Legacy is built in the quality of our attention: to people, to institutions and to the choices that shape a nation over time.</p><Link className="button button-light" href="/about">Discover the story <ArrowUpRight size={17} /></Link></div></div></section>
 </main><Footer /></>; }
 
-function About() { return <><Header /><main><section className="page-hero"><div className="container narrow"><Eyebrow>About the author</Eyebrow><h1>A life of experience, <em>held with humility.</em></h1><p>{author.bio}</p></div></section><section className="section"><div className="container about-grid"><div className="about-aside"><div className="portrait-frame small"><img src="/heritage/owner-portrait.png" alt="Portrait of the owner" /></div><p className="caption">A portrait of the owner, from the personal archive.</p></div><div className="prose"><Eyebrow>Personal introduction</Eyebrow><h2>A public voice with room for reflection.</h2><p>This page is intentionally prepared for owner-supplied and verified biography content. It is a foundation for a professional profile — not a substitute for the facts that only the owner can confirm.</p><div className="notice"><Sparkles size={18} /><div><strong>Content awaiting verification</strong><p>Please add the owner’s name, career journey, professional background, personal values and vision for legacy from the admin dashboard.</p></div></div><div className="about-sections"><div><span>01</span><div><h3>Professional background</h3><p>Owner-supplied account of professional experience, responsibilities and areas of service.</p></div></div><div><span>02</span><div><h3>Leadership philosophy</h3><p>Principles that guide decisions, mentorship and public contribution.</p></div></div><div><span>03</span><div><h3>Vision & legacy</h3><p>The lessons and commitments the owner wants to leave with the next generation.</p></div></div></div></div></div></section></main><Footer /></>; }
+/* Biography page, built from the owner-supplied career record in lib/content.ts.
+   Three deliberate choices: (1) the vitals panel derives the age from `bornAt`
+   rather than hard-coding it, so the page cannot quietly report a stale number
+   after each 23 August; (2) the "Content awaiting verification" notice is gone —
+   the facts are now supplied by the subject himself — replaced by an editorial
+   note stating what the record deliberately omits, since several of these
+   appointments are not the kind that publish their files; (3) the three reflective
+   sections describe the shape of the career rather than claiming individual
+   achievements, so nothing here asserts a fact the supplied record does not carry. */
+function About() {
+  const vitals = [
+    { label: "Born", value: `23 August 1948 · ${author.birthPlace}` },
+    { label: "Age", value: `${currentAge(author.bornAt)} years` },
+    { label: "Hometown", value: author.hometown },
+    { label: "Children", value: "Four" },
+  ];
+
+  return <>
+    <Header />
+    <main id="main">
+      <section className="page-hero"><div className="container narrow"><Eyebrow>About the author</Eyebrow><h1>Kwaku Baawine — <em>nearly four decades in public service.</em></h1><p>{author.bio}</p></div></section>
+
+      <section className="section">
+        <div className="container about-grid">
+          <aside className="about-aside">
+            <div className="portrait-frame small"><img src="/heritage/owner-portrait.png" alt="Portrait of Kwaku Baawine" /></div>
+            <p className="about-role">{author.role}</p>
+            <dl className="vitals">
+              {vitals.map(vital => <div key={vital.label}><dt>{vital.label}</dt><dd>{vital.value}</dd></div>)}
+            </dl>
+            <p className="vitals-heading">Education</p>
+            <ul className="vitals-education">
+              {author.education.map(school => <li key={school.school}><strong>{school.school}</strong><span>{school.place}</span></li>)}
+            </ul>
+          </aside>
+
+          <div className="prose">
+            <Eyebrow>From the record</Eyebrow>
+            <h2>Five fields, one temperament.</h2>
+            <p>Kwaku Baawine was born in Accra on 23 August 1948 and traces his family to Lambussie, in Ghana's Upper West Region. He entered the public service in 1969 as an External Intelligence Officer in the Research Department. He is the father of four children.</p>
+            <p>The early decades were spent largely abroad: the Ghana Embassy in Beirut from 1972, a special assignment in Cairo in 1976, consular duty in Jeddah from 1981, and from 1982 the post of Head of Embassy in Saudi Arabia, with concurrent accreditation to Kuwait. Back in Ghana he served at the Ministry of Health, then from 1988 as Principal Administrative Officer of the Ghana Guinea Worm Project — the quiet administrative work behind a disease that had burdened the country's most remote communities for generations.</p>
+            <p>In Wa he worked for the National Disaster Management Organization, as Deputy Chief Disaster Management Officer from 1998 and Chief Disaster Management Officer from 2004. In 2007 he was appointed Principal Security Analyst for the National Security Council of Ghana, and served as Regional Security Coordinator for the Upper West Region. He was educated at the American University in Cairo and at the Ghana Institute of Management and Public Administration.</p>
+            <div className="notice">
+              <ShieldCheck size={18} />
+              <div><strong>What this record does not include</strong><p>The titles and dates above record appointments held. They say nothing about operations, methods, sources, or the substance of any classified work. Several of the offices listed are not in the habit of publishing their files; this archive will not do so on their behalf.</p></div>
+            </div>
+            <div className="about-sections">
+              <div><span>01</span><div><h3>A career across five very different rooms</h3><p>Intelligence research, diplomacy, health administration, disaster response and security analysis reward different temperaments. The through-line is the same: sit with a problem until you understand it, then act with restraint. Much of this work was deliberately unseen, and it did not need applause to matter.</p></div></div>
+              <div><span>02</span><div><h3>Leadership, learned slowly</h3><p>Leadership, in practice, meant making institutions function when nobody was watching, and handing over something steadier than what you inherited. The most useful leaders work themselves out of a job by making the next people unnecessary to rescue. That is influence in its most generous form.</p></div></div>
+              <div><span>03</span><div><h3>What this archive is for</h3><p>These pages gather what a long working life made visible: the value of evidence, the compounding worth of patience, and what a country owes the generation that follows. They are written for readers in Lambussie, in Wa, in Accra, and wherever Ghanaians are thinking seriously about public responsibility.</p></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section section-paper">
+        <div className="container">
+          <div className="section-heading"><div><Eyebrow>Appointments</Eyebrow><h2>The postings, in order.</h2></div></div>
+          <ol className="timeline">
+            {careerTimeline.map(step => (
+              <li key={`${step.year} ${step.role}`}>
+                <span className="timeline-year">{step.year}</span>
+                <div className="timeline-body"><strong>{step.role}</strong>{step.place && <span className="timeline-place">{step.place}</span>}</div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+    </main>
+    <Footer />
+  </>;
+}
 
 function Articles() { const [query, setQuery] = useState(""); const [category, setCategory] = useState("All essays"); const { items } = useSiteArticles(); const categoryList = useMemo(() => ["All essays", ...Array.from(new Set(items.map(article => article.category)))], [items]); const filtered = useMemo(() => items.filter(a => (!query || `${a.title} ${a.excerpt}`.toLowerCase().includes(query.toLowerCase())) && (category === "All essays" || a.category === category)), [items, query, category]); return <><Header /><main><section className="page-hero compact"><div className="container"><Eyebrow>The archive</Eyebrow><h1>Articles & <em>perspectives.</em></h1><p>Essays on leadership, public responsibility, national development and the lived lessons in between.</p></div></section><section className="section"><div className="container"><div className="filters"><label className="search"><Search size={17} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search the archive" /></label><div className="category-list">{categoryList.map(item => <button key={item} className={category === item ? "selected" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div></div><div className="archive-list">{filtered.map((article, index) => <Link href={`/articles/${article.slug}`} className="archive-row" key={article.slug}><span className="archive-number">{String(index + 1).padStart(2, "0")}</span><div className="archive-image" style={{ backgroundImage: `url(${article.image})` }} /><div className="archive-copy"><p className="article-meta">{article.category} <span>·</span> {article.date}</p><h2>{article.title}</h2><p>{article.excerpt}</p></div><ArrowUpRight className="archive-arrow" size={20} /></Link>)}{filtered.length === 0 && <div className="empty-state">No essays found. Try a different phrase or category.</div>}</div></div></section></main><Footer /></>; }
 

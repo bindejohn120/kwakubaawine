@@ -605,3 +605,43 @@ content checks above are what prove the new UI shipped.
 invalid cookie, so the next visit to `/admin` will show the login form. Sign in with the
 same username and password as before; they are unchanged. If you want to confirm nobody used
 the leaked key, review the Vercel function logs for the window before this deployment.
+
+## Content Fix 1 — The About page now publishes the owner's real biography
+
+- **Files:** `client/src/lib/content.ts` (author record, `careerTimeline`, `currentAge`),
+  `client/src/App.tsx` (`About`, home hero copy), `client/src/index.css` (`.vitals`,
+  `.about-role`, `.timeline`)
+- **Reason:** the About page still carried the template's placeholders — a "Content awaiting
+  verification" notice asking the owner to supply a name, a career journey and values, and
+  three stub sections reading "Owner-supplied account of professional experience". The
+  author object was even named `Kwakubaawine` (the site's brand) rather than the man himself,
+  so every article byline said "By Kwakubaawine". The owner supplied the factual record:
+  born 23 August 1948 in Accra, hometown Lambussie (Upper West Region), four children,
+  educated at the American University in Cairo and GIMPA, and eleven appointments between
+  1969 and 2007 across external intelligence, the diplomatic service, the Ministry of Health,
+  the Ghana Guinea Worm Project, NADMO in Wa, and the National Security Council.
+- **Business impact:** the page that turns a visitor into a reader now says who he is and what
+  he has actually done. The unusual shape of the career — five different fields of public
+  service — is now visible in the first screenful instead of being hidden behind generic
+  language, and the byline on every essay names a person rather than the website.
+- **Technical explanation:** the facts live in `content.ts` as structured data (`author`,
+  `careerTimeline`) so the biography is edited in one place and the JSX stays presentational.
+  Age is *not* stored: `currentAge(author.bornAt)` derives it from the ISO birth date using
+  UTC parts, so the page cannot report a stale number after the next 23 August, and the
+  UTC comparison stops the displayed age flickering a day early for readers west of Greenwich.
+  The About view renders a vitals definition list, an education list, an ordered `<ol>`
+  career timeline (semantic sequence, so screen readers announce position), and a revised
+  editorial note. The old "awaiting verification" notice is replaced by a statement of what
+  the record deliberately omits — operations, methods, sources, classified substance — which
+  keeps the page consistent with the existing per-article disclaimer. The three reflective
+  sections describe the *shape* of the career and its outlook; no individual achievement,
+  award, decoration or date of retirement was invented, because none was supplied.
+- **Verified:** `pnpm run check` clean; `pnpm run build:vercel` produced
+  `index-CZDzHOc9.js` (355.12 kB) and `api\index.js`. Rendered locally and inspected: 11
+  timeline rows (1969, 1972, 1976, 1981, 1982, 1985, 1988, 1998, 2004, 2007, 2007), vitals
+  reading "78 years", every block at computed `opacity: 1`, mobile stacking confirmed at
+  390 px. The only 404 in the browser was `analytics.track`, which has no backend on a static
+  preview server.
+- **Real-life example:** the family house had a brass plate by the gate that read "Occupant:
+  to be confirmed". Now it carries the name of the man who built it, the year he was born, and
+  the trades he served — so a caller knows before they knock whose ground they are standing on.
