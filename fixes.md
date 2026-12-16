@@ -645,3 +645,32 @@ the leaked key, review the Vercel function logs for the window before this deplo
 - **Real-life example:** the family house had a brass plate by the gate that read "Occupant:
   to be confirmed". Now it carries the name of the man who built it, the year he was born, and
   the trades he served — so a caller knows before they knock whose ground they are standing on.
+
+## Content Fix 2 — The owner's real photograph replaces the placeholder portrait
+
+- **Files:** `client/public/heritage/owner-portrait.jpg` (new, 120 KB),
+  `client/public/heritage/owner-portrait.png` (deleted, 233 KB), `client/src/App.tsx`
+  (two `src` references)
+- **Reason:** the site displayed a generated stand-in portrait (a man in a suit and red tie)
+  on a biography page that now names a real person and lists his actual appointments. The owner
+  had already replaced the source slot `public/heritage/image.png` with his own photograph the
+  morning of 16 December — the same slot whose previous contents were byte-for-byte identical to
+  `owner-portrait.png`, which is how the copy step had been done before — but that file is not
+  what the browser loads, so nothing changed on the site.
+- **Business impact:** readers see the man himself rather than an illustration, which is the
+  difference between a personal archive and a template. It also makes the biography cheaper to
+  open than before: the portrait is the largest asset on a first visit, and it went from 833 KB
+  to 120 KB, which matters for an audience reading on mobile data.
+- **Technical explanation:** the photograph was re-encoded to JPEG at quality 85 (a lossy format
+  is the right container for a photo; PNG was tripling its weight) and written to
+  `client/public/heritage/`, which is the directory Vite serves as the site root. Both frames are
+  `aspect-ratio: 4/5` with `object-fit: cover`, so the 668x591 landscape photo is painted as its
+  centred 472x591 band — 98 px trimmed from each side, full height retained. That crop was
+  reproduced offline and inspected before shipping: the hat, face and shoulders sit inside the
+  frame with headroom, and he stays centred. The old PNG was deleted rather than left in the
+  bundle as an unused 233 KB download.
+- **Verified:** `pnpm run check` clean; build output contains `owner-portrait.jpg` (122,673 bytes)
+  and no `owner-portrait.png` in `dist/public/heritage`.
+- **Real-life example:** the notice board outside a clinic had a painted picture of a doctor
+  nobody recognised. The family brought in his actual photograph, and it was printed small enough
+  that a visitor on a data bundle could still see it — same face, one-seventh the cost to load.
