@@ -95,7 +95,7 @@ export const author = {
     { school: "American University in Cairo (AUC)", place: "Cairo, Egypt" },
     { school: "Ghana Institute of Management and Public Administration (GIMPA)", place: "Accra, Ghana" },
   ],
-  bio: "Nearly four decades in Ghana's public service — in external intelligence, the diplomatic service, public health administration, disaster management and national security analysis. This archive gathers the judgement those years produced: what it takes to see clearly, to serve patiently, and to leave an institution stronger than you found it.",
+  bio: "Nearly four decades in Ghana's public service — in external and internal intelligence, the diplomatic service, public health administration, disaster management and national security analysis. This archive gathers the judgement those years produced: what it takes to see clearly, to serve patiently, and to leave an institution stronger than you found it.",
 };
 
 /* --- Career record ----------------------------------------------------------
@@ -105,7 +105,7 @@ export const author = {
 export type CareerStep = { year: string; role: string; place?: string };
 
 export const careerTimeline: CareerStep[] = [
-  { year: "1969", role: "External Intelligence Officer, Research Department", place: "Accra" },
+  { year: "1969", role: "Intelligence Officer (External and Internal), Research Department", place: "Accra" },
   { year: "1972", role: "Diplomat, Ghana Embassy", place: "Beirut, Lebanon" },
   { year: "1976", role: "Special assignment", place: "Cairo, Egypt" },
   { year: "1981", role: "Consular Officer, Ghana Embassy", place: "Jeddah, Saudi Arabia" },

@@ -674,3 +674,27 @@ the leaked key, review the Vercel function logs for the window before this deplo
 - **Real-life example:** the notice board outside a clinic had a painted picture of a doctor
   nobody recognised. The family brought in his actual photograph, and it was printed small enough
   that a visitor on a data bundle could still see it — same face, one-seventh the cost to load.
+
+## About-page record: disclaimer removed and intelligence role corrected
+
+- **Reason:** the subject (the author himself) asked for two changes on the About page.
+  First, the "What this record does not include" notice — the paragraph explaining that the
+  archive will not publish classified files — was to be taken out. Second, the biography
+  described him only as doing *external* intelligence; he also served in *internal*
+  intelligence, and the record needed to say so.
+- **Business impact:** the public-facing bio now reflects his actual career (both external
+  and internal intelligence) instead of understating it, and the page reads as a confident
+  life record rather than one that keeps apologising for what it omits. This is the author's
+  own story, so accuracy to his request is the whole point of the page.
+- **Technical explanation:** in `client/src/App.tsx` the `<div className="notice">` block and
+  its `ShieldCheck` icon were deleted from the `About()` prose; because `ShieldCheck` was no
+  longer used anywhere, it was dropped from the `lucide-react` import to keep the type-check
+  clean, and the surrounding code comment was rewritten so it no longer claims a note exists.
+  The wording fix was made in the two places the career is stated so they stay consistent:
+  the intro paragraph in `App.tsx` ("carrying both external and internal intelligence
+  assignments") and, in `client/src/lib/content.ts`, the `author.bio` string and the 1969
+  `careerTimeline` entry ("Intelligence Officer (External and Internal), Research Department").
+- **Real-life example:** a shopkeeper's written summary of his work said only that he sold
+  goods at the front of the shop. He pointed out he also kept the books in the back room, so
+  the summary was corrected to mention both — and the little note saying "we won't say what we
+  keep in the safe" was torn off, because he didn't want it there.

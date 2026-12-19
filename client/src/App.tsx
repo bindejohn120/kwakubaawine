@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Heart, Menu, Search, Share2, ShieldCheck, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Heart, Menu, Search, Share2, X } from "lucide-react";
 import { articles, author, careerTimeline, currentAge, getArticle, type Article } from "./lib/content";
 import { trpc } from "./lib/trpc";
 import AdminWorkspace from "./AdminWorkspace";
@@ -87,9 +87,9 @@ function Home() { const { items } = useSiteArticles(); const featured = items.fi
    Three deliberate choices: (1) the vitals panel derives the age from `bornAt`
    rather than hard-coding it, so the page cannot quietly report a stale number
    after each 23 August; (2) the "Content awaiting verification" notice is gone —
-   the facts are now supplied by the subject himself — replaced by an editorial
-   note stating what the record deliberately omits, since several of these
-   appointments are not the kind that publish their files; (3) the three reflective
+   the facts are now supplied by the subject himself — the earlier editorial
+   note about what the record omits has been removed, at the subject's request;
+   (3) the three reflective
    sections describe the shape of the career rather than claiming individual
    achievements, so nothing here asserts a fact the supplied record does not carry. */
 function About() {
@@ -122,13 +122,9 @@ function About() {
           <div className="prose">
             <Eyebrow>From the record</Eyebrow>
             <h2>Five fields, one temperament.</h2>
-            <p>Kwaku Baawine was born in Accra on 23 August 1948 and traces his family to Lambussie, in Ghana's Upper West Region. He entered the public service in 1969 as an External Intelligence Officer in the Research Department. He is the father of four children.</p>
+            <p>Kwaku Baawine was born in Accra on 23 August 1948 and traces his family to Lambussie, in Ghana's Upper West Region. He entered the public service in 1969 as an Intelligence Officer in the Research Department, carrying both external and internal intelligence assignments. He is the father of four children.</p>
             <p>The early decades were spent largely abroad: the Ghana Embassy in Beirut from 1972, a special assignment in Cairo in 1976, consular duty in Jeddah from 1981, and from 1982 the post of Head of Embassy in Saudi Arabia, with concurrent accreditation to Kuwait. Back in Ghana he served at the Ministry of Health, then from 1988 as Principal Administrative Officer of the Ghana Guinea Worm Project — the quiet administrative work behind a disease that had burdened the country's most remote communities for generations.</p>
             <p>In Wa he worked for the National Disaster Management Organization, as Deputy Chief Disaster Management Officer from 1998 and Chief Disaster Management Officer from 2004. In 2007 he was appointed Principal Security Analyst for the National Security Council of Ghana, and served as Regional Security Coordinator for the Upper West Region. He was educated at the American University in Cairo and at the Ghana Institute of Management and Public Administration.</p>
-            <div className="notice">
-              <ShieldCheck size={18} />
-              <div><strong>What this record does not include</strong><p>The titles and dates above record appointments held. They say nothing about operations, methods, sources, or the substance of any classified work. Several of the offices listed are not in the habit of publishing their files; this archive will not do so on their behalf.</p></div>
-            </div>
             <div className="about-sections">
               <div><span>01</span><div><h3>A career across five very different rooms</h3><p>Intelligence research, diplomacy, health administration, disaster response and security analysis reward different temperaments. The through-line is the same: sit with a problem until you understand it, then act with restraint. Much of this work was deliberately unseen, and it did not need applause to matter.</p></div></div>
               <div><span>02</span><div><h3>Leadership, learned slowly</h3><p>Leadership, in practice, meant making institutions function when nobody was watching, and handing over something steadier than what you inherited. The most useful leaders work themselves out of a job by making the next people unnecessary to rescue. That is influence in its most generous form.</p></div></div>
